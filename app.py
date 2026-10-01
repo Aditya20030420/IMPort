@@ -1,4 +1,4 @@
-"""IMPCE Tally, browser UI. Runs on this PC only; drawings never leave the machine.
+"""IMPort (by IMPCE), browser UI. Runs on this PC only; drawings never leave the machine.
 
     python app.py        (or double-click Tally.bat) -> opens http://127.0.0.1:5005
 """
@@ -12,7 +12,7 @@ import tally
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 5005
 TAR = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe")  # Windows 10+ bsdtar: zip, rar, 7z
-app = Flask(__name__, static_folder=os.path.join(HERE, "static"))
+app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
 JOBS = {}  # ponytail: in-memory job table; a restart forgets jobs (their files stay in %TEMP%)
 
@@ -84,5 +84,5 @@ if __name__ == "__main__":
         sys.exit()
     if "--no-browser" not in sys.argv:
         threading.Timer(1, lambda: webbrowser.open(url)).start()
-    print(f"IMPCE Tally is running at {url}\nKeep this window open while you use it; close it to stop.")
+    print(f"IMPort is running at {url}\nKeep this window open while you use it; close it to stop.")
     app.run(host="127.0.0.1", port=PORT, threaded=True)

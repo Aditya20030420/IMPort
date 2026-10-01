@@ -1,4 +1,4 @@
-"""Rebuild dist/IMPCE Tally.exe.
+"""Rebuild dist/IMPort.exe.
 
     python build_exe.py              rebuild now
     python build_exe.py --if-changed rebuild only if a source file is newer than the exe (used by the Stop hook)
@@ -9,10 +9,10 @@ machine's main Python bundles torch, transformers etc. and balloons the exe to 2
 import os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EXE = os.path.join(HERE, "dist", "IMPCE Tally.exe")
+EXE = os.path.join(HERE, "dist", "IMPort.exe")
 VENV = os.path.join(HERE, ".venv-build")
 PY = os.path.join(VENV, "Scripts", "python.exe")
-SOURCES = ["app.py", "tally.py", "ui.html", "template.xlsx", "requirements.txt", "static"]
+SOURCES = ["app.py", "tally.py", "ui.html", "template.xlsx", "requirements.txt", "brand/import.ico"]
 LOG = os.path.join(HERE, "build", "build.log")
 
 
@@ -36,9 +36,9 @@ def main():
         if not os.path.exists(PY):
             run(sys.executable, "-m", "venv", VENV)
             run(PY, "-m", "pip", "install", "-q", "-r", "requirements.txt", "pyinstaller")
-        subprocess.run(["taskkill", "/F", "/IM", "IMPCE Tally.exe"], capture_output=True)  # a running copy locks the file
-        run(PY, "-m", "PyInstaller", "--noconfirm", "--onefile", "--name", "IMPCE Tally",
-            "--add-data", f"{HERE}/ui.html;.", "--add-data", f"{HERE}/template.xlsx;.", "--add-data", f"{HERE}/static;static",
+        subprocess.run(["taskkill", "/F", "/IM", "IMPort.exe"], capture_output=True)  # a running copy locks the file
+        run(PY, "-m", "PyInstaller", "--noconfirm", "--onefile", "--name", "IMPort", "--icon", f"{HERE}/brand/import.ico",
+            "--add-data", f"{HERE}/ui.html;.", "--add-data", f"{HERE}/template.xlsx;.",
             "--exclude-module", "tkinter", "--distpath", "dist", "--workpath", os.path.join("build", "pyi"),
             "--specpath", "build", "app.py")
         log.write(f"build finished {time.ctime()}\n")
