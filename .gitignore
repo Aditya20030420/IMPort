@@ -1,0 +1,4 @@
+out*.xlsx
+*_review.pdf
+__pycache__/
+dist/

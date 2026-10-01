@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IMPCE Tally</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23fff'/%3E%3Cg transform='translate(32 32)'%3E%3Crect x='-20' y='-20' width='17' height='17' rx='3' fill='%237ab648' transform='rotate(-8 -11.5 -11.5)'/%3E%3Crect x='3' y='-20' width='17' height='17' rx='3' fill='%23f5821f' transform='rotate(8 11.5 -11.5)'/%3E%3Crect x='-20' y='3' width='17' height='17' rx='3' fill='%235b2a86' transform='rotate(8 -11.5 11.5)'/%3E%3Crect x='3' y='3' width='17' height='17' rx='3' fill='%231f9dd8' transform='rotate(-8 11.5 11.5)'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#171528; --purple:#5b2a86; --purple-700:#461f68; --purple-50:#f4eff9; --orange:#f5821f;
+  --green:#7ab648; --blue:#1f9dd8; --bg:#f5f6fb; --card:#fff; --line:#e7e8f0; --line-2:#d6d8e4;
+  --text:#2a2d3a; --muted:#5f6475;
+  --ok:#3b731e; --ok-bg:#edf6e5; --warn:#8f4308; --warn-bg:#fff2e5; --info:#0b6591; --info-bg:#e7f4fb;
+  --bad:#a3262c; --bad-bg:#fcebec;
+  --r:12px; --shadow:0 1px 2px rgba(23,21,40,.06),0 8px 24px rgba(23,21,40,.05);
+  --ease:cubic-bezier(.2,.7,.2,1);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:Sora,Inter,system-ui,sans-serif;color:var(--ink);letter-spacing:-.02em;margin:0;line-height:1.2}
+button,input,select{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums}
+.ico{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--purple) 55%,transparent);outline-offset:2px;border-radius:8px}
+
+/* bar */
+.bar{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.bar__in{max-width:1200px;margin:0 auto;padding:10px 24px;display:flex;align-items:center;gap:16px}
+.bar img{height:34px;width:auto;display:block}
+.bar__title{font:600 15px Sora,Inter,sans-serif;color:var(--ink);padding-left:16px;border-left:1px solid var(--line)}
+.bar__note{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.bar__note .ico{width:15px;height:15px}
+
+.wrap{max-width:1200px;margin:0 auto;padding:32px 24px 64px}
+.lead{margin-bottom:28px}
+.lead h1{font-size:clamp(22px,2.6vw,30px);font-weight:700}
+.lead p{margin:8px 0 0;color:var(--muted);max-width:64ch}
+
+/* cards */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:20px;align-items:start}
+.stack{display:grid;gap:20px}
+.step{padding:22px}
+.step__head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.step__n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--purple-50);color:var(--purple);font:700 13px Sora,sans-serif;flex:none}
+.step__head h2{font-size:16px;font-weight:600}
+.tag{margin-left:auto;font-size:12px;font-weight:500;padding:2px 9px;border-radius:999px;background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.help{font-size:13px;color:var(--muted);margin:10px 0 0}
+
+/* drop zones */
+.drop{border:1.5px dashed var(--line-2);border-radius:10px;background:#fafbfd;padding:26px 18px;text-align:center;transition:border-color .18s var(--ease),background-color .18s var(--ease)}
+.drop.is-over{border-color:var(--purple);background:var(--purple-50)}
+.drop__ico{width:40px;height:40px;margin:0 auto 10px;border-radius:10px;display:grid;place-items:center;background:#fff;border:1px solid var(--line);color:var(--purple)}
+.drop__ico .ico{width:20px;height:20px}
+.drop__t{font-weight:600;color:var(--ink)}
+.drop__s{font-size:13px;color:var(--muted);margin-top:2px}
+.drop__btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.drop--sm{padding:18px}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:9px;border:1px solid transparent;font-weight:600;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background-color .15s var(--ease),border-color .15s var(--ease),color .15s var(--ease),transform .1s var(--ease)}
+.btn:active{transform:translateY(1px)}
+.btn--primary{background:var(--purple);color:#fff}
+.btn--primary:hover{background:var(--purple-700)}
+.btn--primary:disabled{background:#c9bfd6;cursor:not-allowed;transform:none}
+.btn--line{background:#fff;border-color:var(--line-2);color:var(--ink)}
+.btn--line:hover{border-color:var(--purple);color:var(--purple)}
+.btn--ghost{background:transparent;color:var(--muted)}
+.btn--ghost:hover{color:var(--ink);background:#eceef5}
+.btn--lg{min-height:48px;font-size:15px;width:100%}
+.iconbtn{width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:8px;color:var(--muted);cursor:pointer;flex:none}
+.iconbtn:hover{background:var(--bad-bg);color:var(--bad)}
+.iconbtn .ico{width:16px;height:16px}
+
+/* file list */
+.files{list-style:none;margin:14px 0 0;padding:0;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.files:empty{display:none}
+.files li{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 12px;border-bottom:1px solid var(--line);font-size:14px}
+.files li:last-child{border-bottom:0}
+.files .ico{color:var(--purple);width:16px;height:16px}
+.files .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.files .size{color:var(--muted);font-size:13px}
+.files__sum{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:13px;color:var(--muted)}
+.linkbtn{border:0;background:none;color:var(--purple);font-weight:600;font-size:13px;cursor:pointer;padding:4px}
+.linkbtn:hover{text-decoration:underline}
+
+.field label{display:block;font-weight:600;font-size:14px;color:var(--ink);margin-bottom:6px}
+.input{width:100%;min-height:42px;padding:0 12px;border:1px solid var(--line-2);border-radius:9px;background:#fff;transition:border-color .15s var(--ease)}
+.input:hover{border-color:#b9bccd}
+.input:focus{border-color:var(--purple);outline:3px solid color-mix(in srgb,var(--purple) 20%,transparent);outline-offset:0}
+.suffix{display:flex;align-items:center}
+.suffix .input{border-radius:9px 0 0 9px}
+.suffix span{min-height:42px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--line-2);border-left:0;border-radius:0 9px 9px 0;background:var(--bg);color:var(--muted);font-size:14px}
+
+.alert{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;font-size:14px;margin-bottom:20px}
+.alert .ico{margin-top:2px}
+.alert--bad{background:var(--bad-bg);color:var(--bad);border:1px solid #f3c5c8}
+.alert--warn{background:var(--warn-bg);color:var(--warn);border:1px solid #f7d3b0}
+
+/* progress */
+.prog{max-width:560px;margin:8vh auto 0;padding:32px;text-align:center}
+.prog h2{font-size:20px}
+.prog__msg{color:var(--muted);margin:8px 0 22px;min-height:1.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track{height:8px;background:var(--bg);border-radius:999px;overflow:hidden;border:1px solid var(--line)}
+.track i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--purple),#8a4fc0);border-radius:999px;transition:width .35s var(--ease)}
+.prog__count{font-size:13px;color:var(--muted);margin-top:10px}
+
+/* results */
+.rhead{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.rhead__t{flex:1;min-width:260px}
+.eyebrow{display:inline-flex;align-items:center;gap:6px;font:600 12px Sora,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--ok);margin-bottom:6px}
+.eyebrow .ico{width:15px;height:15px}
+.rhead h1{font-size:clamp(20px,2.4vw,26px)}
+.rhead p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.rhead__a{display:flex;gap:8px;flex-wrap:wrap}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.stat{padding:16px 18px}
+.stat__k{font-size:13px;color:var(--muted);font-weight:500}
+.stat__v{font:700 28px Sora,sans-serif;color:var(--ink);margin-top:2px;font-variant-numeric:tabular-nums}
+.stat--warn{border-color:#f7d3b0;background:var(--warn-bg)}
+.stat--warn .stat__v,.stat--warn .stat__k{color:var(--warn)}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 12px;overflow-x:auto}
+.tab{border:0;background:none;padding:14px 12px 12px;font-weight:600;font-size:14px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;display:flex;gap:8px;align-items:center}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{color:var(--purple);border-bottom-color:var(--purple)}
+.pill{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--muted)}
+.tab[aria-selected="true"] .pill{background:var(--purple-50);color:var(--purple)}
+.panel{padding:18px}
+
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;font-size:12.5px;color:var(--muted);background:#fafbfd;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:#fbfbfe}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.floor{font-weight:600;color:var(--ink);white-space:nowrap}
+.was{display:block;font-size:12px;color:var(--muted)}
+.was b{font-weight:600;color:var(--warn)}
+.flag{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--orange);margin-left:6px;vertical-align:1px}
+.zero{color:#b3b7c6}
+tfoot td{font-weight:700;color:var(--ink);background:#fafbfd;border-top:1px solid var(--line-2)}
+.carried{color:var(--muted);font-style:italic}
+
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line-2);background:#fff;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s var(--ease)}
+.chip:hover{border-color:var(--purple);color:var(--purple)}
+.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.toolbar .grow{flex:1}
+.search{position:relative;min-width:220px}
+.search .ico{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted);width:16px;height:16px}
+.search .input{padding-left:34px;min-height:36px}
+.select{min-height:36px;padding:0 10px;border:1px solid var(--line-2);border-radius:9px;background:#fff}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap}
+.b-Room{background:var(--info-bg);color:var(--info)}
+.b-Drawing{background:var(--warn-bg);color:var(--warn)}
+.b-Sizing{background:var(--bad-bg);color:var(--bad)}
+.b-Carried{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.src{display:block;font-size:12px;color:var(--muted);margin-top:2px;word-break:break-all}
+.delta{white-space:nowrap;font-variant-numeric:tabular-nums}
+.empty{padding:36px;text-align:center;color:var(--muted)}
+
+.key{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted);margin-bottom:12px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{width:18px;height:3px;border-radius:2px;display:inline-block}
+.pdf{width:100%;height:78vh;border:1px solid var(--line);border-radius:10px;background:#fff}
+
+@media (max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.wrap{padding:22px 16px 48px}.bar__in{padding:10px 16px}.bar__note{display:none}.rhead__a .btn{flex:1}.search{min-width:0;width:100%}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/></symbol>
+  <symbol id="i-sheet" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/><path d="M8 13h2M8 17h2M14 13h2M14 17h2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"/><path d="m22 4-10 10-3-3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.8 9.8 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="bar__in">
+    <img src="/static/logo.png" alt="IMPCE Consultants">
+    <span class="bar__title">Port Matrix Tally</span>
+    <span class="bar__note"><svg class="ico"><use href="#i-lock"/></svg>Runs on this PC. Drawings never leave it.</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- 1. setup -->
+  <section id="setup" aria-labelledby="setup-h">
+    <div class="lead">
+      <h1 id="setup-h">Tally ICT drawings into the port matrix</h1>
+      <p>Drop in the floor layouts, add the previous matrix if there is one, and get the Excel back in IMPCE format with every discrepancy flagged.</p>
+    </div>
+    <div id="err" class="alert alert--bad" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
+
+    <div class="grid">
+      <div class="card step">
+        <div class="step__head"><span class="step__n">1</span><h2>Drawings</h2><span class="tag">Required</span></div>
+        <div class="drop" id="dropD">
+          <div class="drop__ico"><svg class="ico"><use href="#i-upload"/></svg></div>
+          <div class="drop__t">Drop the IT layout PDFs here</div>
+          <div class="drop__s">A folder or the .zip / .rar they came in works too</div>
+          <div class="drop__btns">
+            <button class="btn btn--line" type="button" id="pickFiles"><svg class="ico"><use href="#i-file"/></svg>Choose files</button>
+            <button class="btn btn--line" type="button" id="pickFolder"><svg class="ico"><use href="#i-folder"/></svg>Choose folder</button>
+          </div>
+          <input type="file" id="inFiles" multiple accept=".pdf,.zip,.rar,.7z" hidden>
+          <input type="file" id="inFolder" webkitdirectory multiple hidden>
+        </div>
+        <ul class="files" id="listD" aria-label="Selected drawings"></ul>
+        <div class="files__sum" id="sumD" hidden><span class="num"></span><button class="linkbtn" type="button" id="clearD">Clear all</button></div>
+        <p class="help">One PDF per floor; a typical sheet like "6TH &amp; 7TH" counts for both floors. The legend table needs Symbol / Description / Qty columns.</p>
+      </div>
+
+      <div class="stack">
+        <div class="card step">
+          <div class="step__head"><span class="step__n">2</span><h2>Previous matrix</h2><span class="tag">Optional</span></div>
+          <div class="drop drop--sm" id="dropP">
+            <div class="drop__t">Drop last revision's matrix (.xlsx)</div>
+            <div class="drop__btns"><button class="btn btn--line" type="button" id="pickPrev"><svg class="ico"><use href="#i-sheet"/></svg>Choose file</button></div>
+            <input type="file" id="inPrev" accept=".xlsx" hidden>
+          </div>
+          <ul class="files" id="listP" aria-label="Previous matrix"></ul>
+          <p class="help">Carries CCTV, panic, ACS, wall plates, risers, racks and switches over by room name. Leave it empty for a new project.</p>
+        </div>
+
+        <div class="card step">
+          <div class="step__head"><span class="step__n">3</span><h2>Output</h2></div>
+          <div class="field">
+            <label for="outName">File name</label>
+            <div class="suffix"><input class="input" id="outName" value="port_matrix" autocomplete="off" spellcheck="false"><span>.xlsx</span></div>
+          </div>
+          <div style="margin-top:18px"><button class="btn btn--primary btn--lg" type="button" id="run" disabled>Run tally</button></div>
+          <p class="help" id="runHint">Add at least one drawing to start.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. progress -->
+  <section id="progress" hidden>
+    <div class="card prog" role="status" aria-live="polite">
+      <h2>Tallying the drawings</h2>
+      <p class="prog__msg" id="pMsg">Uploading</p>
+      <div class="track" aria-hidden="true"><i id="pBar"></i></div>
+      <p class="prog__count num" id="pCount"></p>
+    </div>
+  </section>
+
+  <!-- 3. results -->
+  <section id="results" hidden aria-labelledby="res-h">
+    <div class="rhead">
+      <div class="rhead__t">
+        <div class="eyebrow"><svg class="ico"><use href="#i-check"/></svg>Tally complete</div>
+        <h1 id="res-h"></h1>
+        <p id="resSub"></p>
+      </div>
+      <div class="rhead__a">
+        <a class="btn btn--primary" id="dlX" href="#"><svg class="ico"><use href="#i-download"/></svg>Download matrix</a>
+        <a class="btn btn--line" id="dlP" href="#"><svg class="ico"><use href="#i-download"/></svg>Review PDF</a>
+        <button class="btn btn--ghost" type="button" id="again"><svg class="ico"><use href="#i-reset"/></svg>New tally</button>
+      </div>
+    </div>
+    <div id="skipped" class="alert alert--warn" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
+
+    <div class="stats">
+      <div class="card stat"><div class="stat__k">Floors</div><div class="stat__v" id="sFloors"></div></div>
+      <div class="card stat"><div class="stat__k">Outlets tallied</div><div class="stat__v" id="sOutlets"></div></div>
+      <div class="card stat"><div class="stat__k">Changed vs previous</div><div class="stat__v" id="sChanged"></div></div>
+      <div class="card stat" id="sReviewCard"><div class="stat__k">Items to review</div><div class="stat__v" id="sReview"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="tabs" role="tablist" aria-label="Results">
+        <button class="tab" role="tab" id="t-floors" aria-controls="p-floors" aria-selected="true">Floors</button>
+        <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="false" tabindex="-1">Review items <span class="pill num" id="reviewPill"></span></button>
+        <button class="tab" role="tab" id="t-drawings" aria-controls="p-drawings" aria-selected="false" tabindex="-1">Drawings</button>
+        <button class="tab" role="tab" id="t-pdf" aria-controls="p-pdf" aria-selected="false" tabindex="-1">Review PDF</button>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-floors" aria-labelledby="t-floors">
+        <p class="help" style="margin:0 0 12px">Counts written to the Consolidated sheet. <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> the legend and the symbols drawn on the plan disagree (legend used); "was" is the previous matrix.</p>
+        <div class="tablewrap"><table id="floorsT"></table></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-review" aria-labelledby="t-review" hidden>
+        <div class="toolbar">
+          <div class="chips" id="chips" role="group" aria-label="Filter by type"></div>
+          <span class="grow"></span>
+          <select class="select" id="fFloor" aria-label="Filter by floor"></select>
+          <label class="search"><svg class="ico"><use href="#i-search"/></svg><input class="input" id="fText" type="search" placeholder="Search rooms or notes" aria-label="Search rooms or notes"></label>
+        </div>
+        <div class="tablewrap"><table id="reviewT"></table></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-drawings" aria-labelledby="t-drawings" hidden>
+        <div class="tablewrap"><table id="drawT"></table></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-pdf" aria-labelledby="t-pdf" hidden>
+        <div class="key" aria-label="Line colours">
+          <span><i style="background:#0000ff"></i>Data</span><span><i style="background:#009900"></i>Telephone</span>
+          <span><i style="background:#ff8000"></i>Indoor Wi-Fi</span><span><i style="background:#ff0000"></i>Outdoor Wi-Fi</span>
+          <span><i style="background:#9900cc"></i>In-room Wi-Fi</span><span><i style="background:#009999"></i>IPTV</span>
+          <span><i style="background:#cc0066"></i>Signage</span>
+          <span style="margin-left:auto"><a class="linkbtn" id="pdfNew" target="_blank" rel="noopener" style="display:inline-flex;gap:6px;align-items:center"><svg class="ico" style="width:14px;height:14px"><use href="#i-open"/></svg>Open in a new tab</a></span>
+        </div>
+        <p class="help" style="margin:0 0 12px">Every line joins an outlet to the room it was counted in; guest rooms are numbered at the bedside phone. Use it to spot outlets that landed in the wrong room.</p>
+        <iframe class="pdf" id="pdfFrame" title="Review PDF"></iframe>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mb = b => b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+const ico = n => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const DWG = /\.(pdf|zip|rar|7z)$/i, XLSX = /\.xlsx$/i;
+const ITEMS = [["Data","Data"],["Telephone","Telephone"],["In-Room WiFi","In-room Wi-Fi"],["Indoor WiFi","Indoor Wi-Fi"],
+               ["Outdoor WiFi","Outdoor Wi-Fi"],["IPTV","IPTV"],["CO-AX","Co-ax"],["Digital Signage","Signage"]];
+const TYPES = [["all","All"],["Room","Rooms"],["Drawing","Drawing"],["Sizing","Sizing"],["Carried","Carried"]];
+
+let drawings = [], previous = null, nameTouched = false, res = null, job = null;
+
+/* ---------- setup ---------- */
+function showErr(msg) { const e = $("#err"); e.hidden = !msg; e.querySelector("span").textContent = msg || ""; }
+
+function addDrawings(list) {
+  const bad = [];
+  for (const f of list) {
+    if (!DWG.test(f.name)) { bad.push(f.name); continue; }
+    if (!drawings.some(d => d.name === f.name && d.size === f.size)) drawings.push(f);
+  }
+  drawings.sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+  showErr(bad.length ? `Skipped ${bad.length} file${bad.length > 1 ? "s" : ""} that ${bad.length > 1 ? "aren't" : "isn't"} a PDF or archive: ${bad.slice(0, 3).join(", ")}${bad.length > 3 ? "…" : ""}` : "");
+  renderSetup();
+}
+function setPrevious(f) {
+  if (f && !XLSX.test(f.name)) { showErr(`${f.name} isn't an .xlsx file.`); return; }
+  previous = f || null;
+  if (!nameTouched) $("#outName").value = previous ? previous.name.replace(XLSX, "") + "_updated" : "port_matrix";
+  showErr("");
+  renderSetup();
+}
+function renderSetup() {
+  $("#listD").innerHTML = drawings.map((f, i) =>
+    `<li>${ico(/\.pdf$/i.test(f.name) ? "file" : "folder")}<span class="name" title="${esc(f.name)}">${esc(f.name)}</span>
+     <span class="size num">${mb(f.size)}</span>
+     <button class="iconbtn" type="button" data-rm="${i}" aria-label="Remove ${esc(f.name)}">${ico("x")}</button></li>`).join("");
+  const total = drawings.reduce((s, f) => s + f.size, 0);
+  $("#sumD").hidden = !drawings.length;
+  $("#sumD span").textContent = `${drawings.length} file${drawings.length === 1 ? "" : "s"} · ${mb(total)}`;
+  $("#listP").innerHTML = previous ?
+    `<li>${ico("sheet")}<span class="name" title="${esc(previous.name)}">${esc(previous.name)}</span><span class="size num">${mb(previous.size)}</span>
+     <button class="iconbtn" type="button" id="rmPrev" aria-label="Remove ${esc(previous.name)}">${ico("x")}</button></li>` : "";
+  $("#run").disabled = !drawings.length;
+  $("#runHint").textContent = drawings.length
+    ? (previous ? "Manual columns will be carried from the previous matrix." : "No previous matrix: CCTV, plates and racks start empty or estimated.")
+    : "Add at least one drawing to start.";
+}
+
+async function filesFromDrop(dt) {
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  const out = [];
+  async function walk(e) {
+    if (e.isFile) out.push(await new Promise((ok, no) => e.file(ok, no)));
+    else if (e.isDirectory) {
+      const r = e.createReader(); let batch;
+      do { batch = await new Promise((ok, no) => r.readEntries(ok, no)); for (const x of batch) await walk(x); } while (batch.length);
+    }
+  }
+  for (const e of entries) await walk(e);
+  return out;
+}
+function dropzone(el, onFiles) {
+  el.addEventListener("dragover", e => { e.preventDefault(); el.classList.add("is-over"); });
+  el.addEventListener("dragleave", e => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-over"); });
+  el.addEventListener("drop", async e => { e.preventDefault(); el.classList.remove("is-over"); onFiles(await filesFromDrop(e.dataTransfer)); });
+}
+dropzone($("#dropD"), addDrawings);
+dropzone($("#dropP"), fs => setPrevious(fs.find(f => XLSX.test(f.name)) || fs[0]));
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+$("#pickFiles").onclick = () => $("#inFiles").click();
+$("#pickFolder").onclick = () => $("#inFolder").click();
+$("#pickPrev").onclick = () => $("#inPrev").click();
+$("#inFiles").onchange = e => { addDrawings([...e.target.files]); e.target.value = ""; };
+$("#inFolder").onchange = e => { addDrawings([...e.target.files].filter(f => DWG.test(f.name))); e.target.value = ""; };
+$("#inPrev").onchange = e => { setPrevious(e.target.files[0]); e.target.value = ""; };
+$("#listD").onclick = e => { const b = e.target.closest("[data-rm]"); if (b) { drawings.splice(+b.dataset.rm, 1); renderSetup(); } };
+$("#listP").onclick = e => { if (e.target.closest("#rmPrev")) setPrevious(null); };
+$("#clearD").onclick = () => { drawings = []; renderSetup(); };
+$("#outName").oninput = () => { nameTouched = true; };
+
+/* ---------- run + progress ---------- */
+function view(id) { for (const s of ["setup", "progress", "results"]) $("#" + s).hidden = s !== id; window.scrollTo({top: 0}); }
+
+$("#run").onclick = async () => {
+  const fd = new FormData();
+  drawings.forEach(f => fd.append("drawings", f, f.name));
+  if (previous) fd.append("previous", previous, previous.name);
+  fd.append("name", $("#outName").value.trim());
+  view("progress"); progress(0, 1, "Uploading " + drawings.length + " file" + (drawings.length > 1 ? "s" : ""));
+  try {
+    const r = await fetch("/api/run", {method: "POST", body: fd});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Upload failed");
+    poll(j.job);
+  } catch (e) { view("setup"); showErr(e.message); }
+};
+function progress(step, total, msg) {
+  $("#pMsg").textContent = msg;
+  $("#pBar").style.width = Math.round(100 * step / Math.max(total, 1)) + "%";
+  $("#pCount").textContent = total > 1 ? `Step ${Math.min(step + 1, total)} of ${total}` : "";
+}
+async function poll(id) {
+  job = id;
+  try {
+    const r = await fetch("/api/job/" + id);
+    if (!r.ok) throw new Error("This tally is no longer available. Run it again.");
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    if (j.done) return showResults(j.result);
+    progress(j.step, j.total, j.message);
+    setTimeout(() => poll(id), 500);
+  } catch (e) { history.replaceState(null, "", location.pathname); view("setup"); showErr(e.message); }
+}
+$("#again").onclick = () => { history.replaceState(null, "", location.pathname); showErr(""); view("setup"); };
+
+/* ---------- results ---------- */
+const fileUrl = (name, dl) => `/api/file/${job}/${encodeURIComponent(name)}${dl ? "?download=1" : ""}`;
+
+function showResults(r) {
+  res = r;
+  const rows = r.review.slice(1).map(x => ({floor: x[0], type: x[1], what: x[2], legend: x[3], plan: x[4], prev: x[5], now: x[6], note: x[7] || ""}));
+  res.rows = rows;
+  const counts = rows.filter(x => x.type === "Count");
+  const issues = rows.filter(x => x.type !== "Count");
+  const changes = counts.filter(x => x.note);
+  $("#res-h").textContent = r.project || "Port matrix";
+  $("#resSub").textContent = `${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"} · ${r.floors.length} floors · ${r.out}`;
+  $("#dlX").href = fileUrl(r.out, true); $("#dlP").href = fileUrl(r.pdf, true);
+  $("#sFloors").textContent = r.floors.length;
+  $("#sOutlets").textContent = counts.reduce((s, x) => s + (+x.now || 0), 0).toLocaleString();
+  $("#sChanged").textContent = changes.length;
+  $("#sReview").textContent = issues.length;
+  $("#sReviewCard").classList.toggle("stat--warn", issues.length > 0);
+  $("#reviewPill").textContent = issues.length;
+  const sk = $("#skipped"); sk.hidden = !r.skipped.length;
+  sk.querySelector("span").textContent = r.skipped.length ? "Skipped: " + r.skipped.join(" · ") : "";
+  renderFloors(rows, r.floors); renderFilters(rows); renderReview(); renderDrawings(r.drawings);
+  $("#pdfFrame").removeAttribute("src"); $("#pdfNew").href = fileUrl(r.pdf);
+  const t = /tab=(\w+)/.exec(location.hash);
+  selectTab(t && document.getElementById("t-" + t[1]) ? "t-" + t[1] : "t-floors");
+  view("results");
+}
+
+function renderFloors(rows, floors) {
+  const by = {};
+  rows.forEach(x => { if (x.type === "Count" || x.type === "Carried") (by[x.floor] ||= {})[x.type === "Carried" ? "_carried" : x.what] = x; });
+  const cols = ITEMS.filter(([k]) => rows.some(x => x.type === "Count" && x.what === k));
+  const tot = Object.fromEntries(cols.map(([k]) => [k, 0]));
+  const body = floors.map(f => {
+    const d = by[f] || {};
+    if (d._carried && Object.keys(d).length === 1)
+      return `<tr><td class="floor">${esc(f)}</td><td colspan="${cols.length}" class="carried">No drawing: carried from the previous matrix</td></tr>`;
+    return `<tr><td class="floor">${esc(f)}</td>${cols.map(([k]) => {
+      const c = d[k]; if (!c) return `<td class="n zero">–</td>`;
+      tot[k] += +c.now || 0;
+      const mismatch = c.legend !== "" && c.plan !== "" && +c.legend !== +c.plan;
+      const was = c.note && c.prev !== "" ? `<span class="was">was <b>${esc(c.prev)}</b></span>` : "";
+      const tip = mismatch ? ` title="Legend ${esc(c.legend)} · plan ${esc(c.plan)}"` : "";
+      return `<td class="n"${tip}><span class="${+c.now ? "" : "zero"}">${esc(c.now)}</span>${mismatch ? `<span class="flag" role="img" aria-label="legend ${esc(c.legend)}, plan ${esc(c.plan)}"></span>` : ""}${was}</td>`;
+    }).join("")}</tr>`;
+  }).join("");
+  $("#floorsT").innerHTML = `<thead><tr><th>Floor</th>${cols.map(([, l]) => `<th class="n">${l}</th>`).join("")}</tr></thead>
+    <tbody>${body}</tbody><tfoot><tr><td>Total</td>${cols.map(([k]) => `<td class="n">${tot[k].toLocaleString()}</td>`).join("")}</tr></tfoot>`;
+}
+
+const reviewRows = () => res.rows.filter(x => x.type !== "Count");  // count changes show as "was" in the Floors table
+let fType = "all";
+function renderFilters(rows) {
+  const all = reviewRows();
+  $("#chips").innerHTML = TYPES.map(([k, l]) => {
+    const n = k === "all" ? all.length : all.filter(x => x.type === k).length;
+    return n || k === "all" ? `<button class="chip" type="button" data-t="${k}" aria-pressed="${k === fType}">${l} <span class="num">${n}</span></button>` : "";
+  }).join("");
+  const floors = [...new Set(all.map(x => x.floor))];
+  $("#fFloor").innerHTML = `<option value="">All floors</option>` + floors.map(f => `<option>${esc(f)}</option>`).join("");
+}
+function renderReview() {
+  const fl = $("#fFloor").value, q = $("#fText").value.trim().toLowerCase();
+  const list = reviewRows().filter(x => (fType === "all" || x.type === fType) && (!fl || x.floor === fl) &&
+    (!q || `${x.floor} ${x.what} ${x.note}`.toLowerCase().includes(q)));
+  $("#reviewT").innerHTML = `<thead><tr><th>Floor</th><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Previous → New</th></tr></thead><tbody>` +
+    (list.length ? list.map(x => {
+      let note = x.note, src = "";
+      const m = /^(\S.*?\.pdf): (.*)$/i.exec(note); if (m) { src = m[1]; note = m[2]; }
+      const delta = x.prev !== "" || x.now !== "" ? `${esc(x.prev === "" ? "–" : x.prev)} → <b>${esc(x.now === "" ? "–" : x.now)}</b>` : "";
+      return `<tr><td class="floor">${esc(x.floor)}</td><td><span class="badge b-${x.type}">${x.type}</span></td>
+        <td>${esc(x.what) || '<span class="zero">–</span>'}</td><td>${esc(note)}${src ? `<span class="src">${esc(src)}</span>` : ""}</td>
+        <td class="n delta">${delta}</td></tr>`;
+    }).join("") : `<tr><td colspan="5" class="empty">Nothing matches these filters.</td></tr>`) + "</tbody>";
+}
+$("#chips").onclick = e => { const b = e.target.closest("[data-t]"); if (!b) return; fType = b.dataset.t;
+  document.querySelectorAll("#chips .chip").forEach(c => c.setAttribute("aria-pressed", c === b)); renderReview(); };
+$("#fFloor").onchange = renderReview;
+$("#fText").oninput = renderReview;
+
+function renderDrawings(ds) {
+  $("#drawT").innerHTML = `<thead><tr><th>File</th><th>Title</th><th>Drawing no.</th><th>Rev</th><th>Counted as</th></tr></thead><tbody>` +
+    ds.map(d => `<tr><td>${esc(d.file)}</td><td class="floor">${esc(d.title)}</td><td class="num">${esc(d.dwg)}</td><td>${esc(d.rev)}</td><td>${d.floors.map(esc).join(", ")}</td></tr>`).join("") + "</tbody>";
+}
+
+/* tabs (arrow keys move between them) */
+const tabs = [...document.querySelectorAll(".tab")];
+function selectTab(id) {
+  tabs.forEach(t => { const on = t.id === id; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; $("#" + t.getAttribute("aria-controls")).hidden = !on; });
+  if (id === "t-pdf" && !$("#pdfFrame").src) $("#pdfFrame").src = fileUrl(res.pdf);
+  if (job) history.replaceState(null, "", `#job=${job}&tab=${id.slice(2)}`);
+}
+tabs.forEach((t, i) => {
+  t.onclick = () => selectTab(t.id);
+  t.onkeydown = e => { const d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; selectTab(n.id); n.focus(); } };
+});
+
+/* reopen a finished tally after a refresh */
+const h = /#job=(\w+)/.exec(location.hash);
+if (h) { view("progress"); progress(0, 1, "Loading results"); poll(h[1]); }
+renderSetup();
+</script>
+</body>
+</html>
