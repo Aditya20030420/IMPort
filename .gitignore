@@ -2,3 +2,6 @@ out*.xlsx
 *_review.pdf
 __pycache__/
 dist/
+.venv-build/
+build/
+.claude/settings.local.json
