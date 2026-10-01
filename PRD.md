@@ -40,7 +40,7 @@ Drop in a folder of ICT layout PDFs and get back the port matrix workbook, in IM
 | F12 | Count symbols by drawn-symbol geometry (not text labels) for legends without text tags; CCTV/ACS/panic | v3 — not built (needs a drawing set that uses untagged symbols) |
 
 ## 6. Rules and assumptions (confirm with IMPCE)
-- The **legend qty is the source of truth**; the plan-symbol count is a check only.
+- The **symbols drawn on the plan are the source of truth**; the legend qty is a cross-check (decided by IMPCE). Symbols without a text tag (co-ax) can't be counted from the plan, so they use the legend qty, flagged.
 - Plan symbols are matched to legend rows by tag text + colour (indoor WIFI is black, outdoor red). Grey text is the architect's layer and never counts.
 - Guest floors: the most common size of each tag (TEL / IPTV / WAP) is the guest-room block; other sizes are public areas (lobby phones, gym TVs). Bed-side phones = guest-room TELs; common = legend total − bed-side.
 - Guest rooms: each bedside phone takes one TV, suites a second (global min-distance assignment). Rooms are numbered clockwise from the top-left; if the previous matrix has the same room count, its room names are reused.
@@ -59,12 +59,12 @@ Drop in a folder of ICT layout PDFs and get back the port matrix workbook, in IM
 | Risk | Mitigation |
 |---|---|
 | Drawing set with different legend layout/symbol tags | Reject loudly per file ("legend not found") rather than guess; tested on 1 project so far — collect 2–3 more |
-| Legend itself wrong (seen: 6th/7th phone 32 vs 31 drawn; 8th floor gym data missing from legend) | Flag, keep legend value (plan count when the legend has no row), require human sign-off |
+| Legend itself wrong (seen: 6th/7th phone 32 vs 31 drawn; 8th floor gym data missing from legend) | Flag, use the plan count, require human sign-off |
 | Room-name text is fragmented in PDFs | Nearest-label heuristic; review PDF draws every outlet → room link. Known miss: nearest label ignores walls (open-office desks near the board room land in BOARD ROOM) |
 | Assumption errors on phone split | Listed in §6; surfaced in report notes |
 
 ## 9. Open questions
-1. Is the legend or the drawn symbol authoritative when they disagree? *(assumed: legend)*
+1. Is the legend or the drawn symbol authoritative when they disagree? *(decided: the drawing)*
 2. Should the tool overwrite the matrix in place (version-controlled) or always write a new file? *(assumed: always a new file; overwriting `--previous` is refused)*
 3. Are guest-room phone/bathroom phone splits standard across Marriott brands?
 4. Do CCTV, ACS and panic points ever appear in an ICT-layout legend (future projects), or always in separate drawings?

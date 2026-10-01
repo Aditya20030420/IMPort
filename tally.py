@@ -266,7 +266,10 @@ def read_drawing(path):
     for r in legend:
         if r["item"]:
             leg[r["item"]] += r["qty"]
-    items = {it: leg[it] if it in leg else plan[it] for it in ITEMS if it in leg or plan[it]}
+    # count what is drawn; the legend is only a cross-check. Symbols with no text tag (co-ax) can't be
+    # counted from the plan text, so those fall back to the legend.
+    untagged = {r["item"] for r in legend if r["item"]} - {r["item"] for r in legend if r["sig"]} - set(plan)
+    items = {it: leg[it] if it in untagged else plan[it] for it in ITEMS if it in leg or plan[it]}
     guest = "In-Room WiFi" in items
     rooms, gnames, links, anchors = assign(syms, room_labels(lines), guest)
     budget = items.get("CO-AX", 0)  # co-ax sits with a TV; guest rooms first, capped at the legend qty
@@ -277,13 +280,14 @@ def read_drawing(path):
             budget -= c
     flags = [f"legend row not mapped to a matrix column: {r['desc']} ({r['qty']})" for r in legend if not r["item"]]
     for it in items:
-        tagged = any(r["item"] == it and r["sig"] for r in legend) or it not in leg
-        if it not in leg:
-            flags.append(f"{it}: {plan[it]} symbols on plan but no legend row; plan count used")
-        elif tagged and plan[it] != leg[it]:
-            flags.append(f"{it}: legend {leg[it]} vs {plan[it]} symbols on plan; legend used")
+        if it in untagged:
+            flags.append(f"{it}: symbol has no text tag to count on the plan; legend qty {leg[it]} used")
+        elif it not in leg:
+            flags.append(f"{it}: {plan[it]} symbols on plan but no legend row")
+        elif plan[it] != leg[it]:
+            flags.append(f"{it}: {plan[it]} symbols on plan vs legend {leg[it]}; plan count used")
         placed = sum(c[it] for c in rooms.values())
-        if placed != items[it] and (tagged or it == "CO-AX"):
+        if placed != items[it]:
             flags.append(f"{it}: {placed} placed in rooms vs floor total {items[it]}")
     bedside = sum(rooms[n]["Telephone"] for n in gnames) if gnames else None
     return dict(path=path, keys=keys, title=title, project=project, dwg=dwg, rev=rev, legend=leg, plan=plan,
@@ -468,7 +472,7 @@ def build(drawings, prev, out):
     # floor sheets
     fst = {r: [copy(c._style) for c in skel[r]] for r in (6, 7)}
     fh = {r: skel.row_dimensions[r].height for r in (6, 7)}
-    sums = {}
+    sums, rooms_out = {}, {}
     for k in keys:
         pf = prev["floors"].get(k)
         fl = floors.get(k)
@@ -490,13 +494,14 @@ def build(drawings, prev, out):
                 if num(v):
                     sh[f"{c}{r}"] = v
             if note:
-                review.append([sh.title, "Room", n, "", "", "", "", note])
+                review.append([floor_name(k), "Room", n, "", "", "", "", note])
         t = 6 + len(rows)
         style_row(sh, t, fst[7], fh[7])
         sh.cell(t, 2, "TOTAL")
         for c in "CDEFGHIJKLMNO":
             sh[f"{c}{t}"] = f"=SUM({c}6:{c}{t - 1})" if rows else 0
         sums[k] = {c: sum(num(cols.get(c)) for _, cols, _ in rows) for c in "CDEFGHIJKLMNO"}
+        rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note=note) for n, cols, note in rows]
 
     # consolidated
     cst = {r: [copy(c._style) for c in cons[r]] for r in (4, 5, 6, 7)}
@@ -641,7 +646,7 @@ def build(drawings, prev, out):
         rs.column_dimensions[col].width = w
     rs.auto_filter.ref = f"A{len(drawings) + 3}:H{rs.max_row}"
     wb.save(out)
-    return review, [floor_name(k) for k in keys]
+    return review, [floor_name(k) for k in keys], rooms_out
 
 
 def review_pdf(drawings, out):
@@ -685,12 +690,12 @@ def run(pdfdir, out, previous=None, progress=None):
         d["flags"] = [f"{os.path.basename(d['path'])}: {f}" for f in d["flags"]]
     drawings[0]["flags"] += [f"SKIPPED {e}" for e in errors]
     say(len(paths), total, "Building the workbook")
-    review, floors = build(drawings, read_previous(previous) if previous else None, out)
+    review, floors, rooms = build(drawings, read_previous(previous) if previous else None, out)
     pdf = os.path.splitext(out)[0] + "_review.pdf"
     say(len(paths) + 1, total, "Drawing the review PDF")
     review_pdf(drawings, pdf)
     say(total, total, "Done")
-    return dict(out=out, pdf=pdf, review=review, skipped=errors, floors=floors,
+    return dict(out=out, pdf=pdf, review=review, skipped=errors, floors=floors, rooms=rooms,
                 project=next((d["project"] for d in drawings if d["project"]), ""),
                 drawings=[dict(file=os.path.basename(d["path"]), title=d["title"], dwg=d["dwg"], rev=d["rev"],
                                floors=[floor_name(k) for k in d["keys"]]) for d in drawings])

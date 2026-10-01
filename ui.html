@@ -173,6 +173,37 @@ tfoot td{font-weight:700;color:var(--ink);background:#fafbfd;border-top:1px soli
 .key i{width:18px;height:3px;border-radius:2px;display:inline-block}
 .pdf{width:100%;height:78vh;border:1px solid var(--line);border-radius:10px;background:#fff}
 
+/* v2 polish */
+.tabs{position:sticky;top:55px;background:#fff;z-index:3;border-radius:var(--r) var(--r) 0 0}
+.stat{display:flex;gap:14px;align-items:center}
+.stat__i{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;background:var(--purple-50);color:var(--purple);flex:none}
+.stat__i .ico{width:20px;height:20px}
+.stat--warn .stat__i{background:#fff;color:var(--warn)}
+.exp{border:0;background:none;display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ink);cursor:pointer;padding:4px 6px;margin:-4px -6px;border-radius:6px;text-align:left}
+.exp:hover{background:var(--purple-50);color:var(--purple)}
+.exp .ico{width:15px;height:15px;transition:transform .15s var(--ease);color:var(--muted)}
+.exp[aria-expanded="true"] .ico{transform:rotate(90deg);color:var(--purple)}
+.exp small{font-weight:500;color:var(--muted);font-size:12px}
+tr.detail>td{background:#fafbfd;padding:4px 12px 16px}
+tr.detail:hover>td{background:#fafbfd}
+.rooms{font-size:13px;background:#fff;border:1px solid var(--line);border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden}
+.rooms th{position:static;background:#fff;font-size:12px}
+.rooms td{padding:6px 10px}
+.rooms tr.flagged td{background:#fffaf4}
+.rooms .rnote{display:block;color:var(--warn);font-size:12px;margin-top:1px}
+.plist{list-style:none;margin:22px 0 0;padding:0;text-align:left;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.plist li{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.plist li:last-child{border-bottom:0}
+.plist .dot{width:9px;height:9px;border-radius:50%;background:var(--line-2);flex:none}
+.plist li.done{color:var(--ink)} .plist li.done .dot{background:var(--green)}
+.plist li.now{color:var(--purple);font-weight:600} .plist li.now .dot{background:var(--purple);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+tr.group td{background:var(--bg);font:600 12.5px Sora,Inter,sans-serif;color:var(--ink);letter-spacing:.02em;padding:8px 12px}
+tr.group:hover td{background:var(--bg)}
+tr.sev-Sizing td:first-child{box-shadow:inset 3px 0 var(--bad)}
+tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--orange)}
+tr.sev-Room td:first-child{box-shadow:inset 3px 0 var(--blue)}
+tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
 @media (max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.wrap{padding:22px 16px 48px}.bar__in{padding:10px 16px}.bar__note{display:none}.rhead__a .btn{flex:1}.search{min-width:0;width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -191,6 +222,10 @@ tfoot td{font-weight:700;color:var(--ink);background:#fafbfd;border-top:1px soli
   <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.8 9.8 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
 </svg>
 
@@ -262,6 +297,7 @@ tfoot td{font-weight:700;color:var(--ink);background:#fafbfd;border-top:1px soli
       <p class="prog__msg" id="pMsg">Uploading</p>
       <div class="track" aria-hidden="true"><i id="pBar"></i></div>
       <p class="prog__count num" id="pCount"></p>
+      <ul class="plist" id="pList" hidden></ul>
     </div>
   </section>
 
@@ -282,10 +318,10 @@ tfoot td{font-weight:700;color:var(--ink);background:#fafbfd;border-top:1px soli
     <div id="skipped" class="alert alert--warn" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
     <div class="stats">
-      <div class="card stat"><div class="stat__k">Floors</div><div class="stat__v" id="sFloors"></div></div>
-      <div class="card stat"><div class="stat__k">Outlets tallied</div><div class="stat__v" id="sOutlets"></div></div>
-      <div class="card stat"><div class="stat__k">Changed vs previous</div><div class="stat__v" id="sChanged"></div></div>
-      <div class="card stat" id="sReviewCard"><div class="stat__k">Items to review</div><div class="stat__v" id="sReview"></div></div>
+      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-layers"/></svg></span><div><div class="stat__k">Floors</div><div class="stat__v" id="sFloors"></div></div></div>
+      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-plug"/></svg></span><div><div class="stat__k">Outlets counted</div><div class="stat__v" id="sOutlets"></div></div></div>
+      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><div><div class="stat__k">Changed vs previous</div><div class="stat__v" id="sChanged"></div></div></div>
+      <div class="card stat" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><div><div class="stat__k">Items to review</div><div class="stat__v" id="sReview"></div></div></div>
     </div>
 
     <div class="card">
@@ -297,7 +333,7 @@ tfoot td{font-weight:700;color:var(--ink);background:#fafbfd;border-top:1px soli
       </div>
 
       <div class="panel" role="tabpanel" id="p-floors" aria-labelledby="t-floors">
-        <p class="help" style="margin:0 0 12px">Counts written to the Consolidated sheet. <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> the legend and the symbols drawn on the plan disagree (legend used); "was" is the previous matrix.</p>
+        <p class="help" style="margin:0 0 12px">Counts written to the Consolidated sheet. <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> the legend disagrees with the symbols counted on the drawing (the drawing count is used); "was" is the previous matrix.</p>
         <div class="tablewrap"><table id="floorsT"></table></div>
       </div>
 
@@ -338,7 +374,9 @@ const ico = n => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg
 const DWG = /\.(pdf|zip|rar|7z)$/i, XLSX = /\.xlsx$/i;
 const ITEMS = [["Data","Data"],["Telephone","Telephone"],["In-Room WiFi","In-room Wi-Fi"],["Indoor WiFi","Indoor Wi-Fi"],
                ["Outdoor WiFi","Outdoor Wi-Fi"],["IPTV","IPTV"],["CO-AX","Co-ax"],["Digital Signage","Signage"]];
-const TYPES = [["all","All"],["Room","Rooms"],["Drawing","Drawing"],["Sizing","Sizing"],["Carried","Carried"]];
+const TYPES = [["all","All"],["Sizing","Equipment"],["Drawing","Drawing issues"],["Room","Rooms to check"],["Carried","Carried over"]];
+const LABEL = {Sizing: "Equipment", Drawing: "Drawing", Room: "Room", Carried: "Carried"};
+const RANK = {Sizing: 0, Drawing: 1, Room: 2, Carried: 3};
 
 let drawings = [], previous = null, nameTouched = false, res = null, job = null;
 
@@ -421,7 +459,7 @@ $("#run").onclick = async () => {
   drawings.forEach(f => fd.append("drawings", f, f.name));
   if (previous) fd.append("previous", previous, previous.name);
   fd.append("name", $("#outName").value.trim());
-  view("progress"); progress(0, 1, "Uploading " + drawings.length + " file" + (drawings.length > 1 ? "s" : ""));
+  seen = []; view("progress"); progress(0, 1, "Uploading " + drawings.length + " file" + (drawings.length > 1 ? "s" : ""));
   try {
     const r = await fetch("/api/run", {method: "POST", body: fd});
     const j = await r.json();
@@ -429,8 +467,22 @@ $("#run").onclick = async () => {
     poll(j.job);
   } catch (e) { view("setup"); showErr(e.message); }
 };
+const norm = n => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+let seen = [];
 function progress(step, total, msg) {
   $("#pMsg").textContent = msg;
+  // tick off each uploaded PDF as the server reads it (archives: bar only, names unknown up front)
+  const pdfs = drawings.filter(f => /\.pdf$/i.test(f.name));
+  const list = $("#pList");
+  list.hidden = !pdfs.length || pdfs.length !== drawings.length;
+  const m = /^Reading (.+)$/.exec(msg);
+  if (m && !seen.includes(norm(m[1]))) seen.push(norm(m[1]));
+  const past = !m && step > 0;  // building/drawing PDF: every file is read
+  list.innerHTML = pdfs.map(f => {
+    const k = norm(f.name), i = seen.indexOf(k);
+    const st = past || (i >= 0 && i < seen.length - 1) ? "done" : i === seen.length - 1 && i >= 0 ? "now" : "";
+    return `<li class="${st}"><span class="dot"></span>${esc(f.name)}</li>`;
+  }).join("");
   $("#pBar").style.width = Math.round(100 * step / Math.max(total, 1)) + "%";
   $("#pCount").textContent = total > 1 ? `Step ${Math.min(step + 1, total)} of ${total}` : "";
 }
@@ -483,9 +535,11 @@ function renderFloors(rows, floors) {
   const tot = Object.fromEntries(cols.map(([k]) => [k, 0]));
   const body = floors.map(f => {
     const d = by[f] || {};
+    const nr = (res.rooms[f] || []).length;
+    const name = nr ? `<button class="exp" type="button" data-floor="${esc(f)}" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg>${esc(f)} <small>${nr} rooms</small></button>` : esc(f);
     if (d._carried && Object.keys(d).length === 1)
-      return `<tr><td class="floor">${esc(f)}</td><td colspan="${cols.length}" class="carried">No drawing: carried from the previous matrix</td></tr>`;
-    return `<tr><td class="floor">${esc(f)}</td>${cols.map(([k]) => {
+      return `<tr><td class="floor">${name}</td><td colspan="${cols.length}" class="carried">No drawing: carried from the previous matrix</td></tr>`;
+    return `<tr><td class="floor">${name}</td>${cols.map(([k]) => {
       const c = d[k]; if (!c) return `<td class="n zero">–</td>`;
       tot[k] += +c.now || 0;
       const mismatch = c.legend !== "" && c.plan !== "" && +c.legend !== +c.plan;
@@ -498,6 +552,23 @@ function renderFloors(rows, floors) {
     <tbody>${body}</tbody><tfoot><tr><td>Total</td>${cols.map(([k]) => `<td class="n">${tot[k].toLocaleString()}</td>`).join("")}</tr></tfoot>`;
 }
 
+const ROOMCOLS = [["C","Data"],["D","Tel."],["E","In-room Wi-Fi"],["F","Indoor Wi-Fi"],["G","Outdoor Wi-Fi"],["H","IPTV"],
+  ["I","Co-ax"],["J","Signage"],["K","CCTV"],["L","Panic"],["M","ACS"],["N","Single"],["O","Dual"]];
+function roomsTable(f) {
+  const rooms = res.rooms[f] || [];
+  const cols = ROOMCOLS.filter(([c]) => rooms.some(r => r.cols[c]));
+  return `<table class="rooms"><thead><tr><th>Room</th>${cols.map(([, l]) => `<th class="n">${l}</th>`).join("")}</tr></thead><tbody>` +
+    rooms.map(r => `<tr class="${r.note ? "flagged" : ""}"><td>${esc(r.name)}${r.note ? `<span class="rnote">${esc(r.note)}</span>` : ""}</td>${
+      cols.map(([c]) => `<td class="n ${r.cols[c] ? "" : "zero"}">${r.cols[c] || "–"}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
+}
+$("#floorsT").onclick = e => {
+  const b = e.target.closest(".exp"); if (!b) return;
+  const tr = b.closest("tr"), open = b.getAttribute("aria-expanded") === "true";
+  b.setAttribute("aria-expanded", !open);
+  if (open) { tr.nextElementSibling?.classList.contains("detail") && tr.nextElementSibling.remove(); return; }
+  tr.insertAdjacentHTML("afterend", `<tr class="detail"><td colspan="${$("#floorsT thead tr").children.length}"><div class="tablewrap" style="border:0">${roomsTable(b.dataset.floor)}</div></td></tr>`);
+};
+
 const reviewRows = () => res.rows.filter(x => x.type !== "Count");  // count changes show as "was" in the Floors table
 let fType = "all";
 function renderFilters(rows) {
@@ -507,21 +578,27 @@ function renderFilters(rows) {
     return n || k === "all" ? `<button class="chip" type="button" data-t="${k}" aria-pressed="${k === fType}">${l} <span class="num">${n}</span></button>` : "";
   }).join("");
   const floors = [...new Set(all.map(x => x.floor))];
+  floors.sort((a, b) => res.floors.indexOf(a.split(" & ")[0]) - res.floors.indexOf(b.split(" & ")[0]));
   $("#fFloor").innerHTML = `<option value="">All floors</option>` + floors.map(f => `<option>${esc(f)}</option>`).join("");
 }
 function renderReview() {
   const fl = $("#fFloor").value, q = $("#fText").value.trim().toLowerCase();
+  const order = f => { const i = res.floors.indexOf(f.split(" & ")[0]); return i < 0 ? 999 : i; };
   const list = reviewRows().filter(x => (fType === "all" || x.type === fType) && (!fl || x.floor === fl) &&
-    (!q || `${x.floor} ${x.what} ${x.note}`.toLowerCase().includes(q)));
-  $("#reviewT").innerHTML = `<thead><tr><th>Floor</th><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Previous → New</th></tr></thead><tbody>` +
+    (!q || `${x.floor} ${x.what} ${x.note}`.toLowerCase().includes(q)))
+    .sort((a, b) => order(a.floor) - order(b.floor) || RANK[a.type] - RANK[b.type]);
+  let last = null;
+  $("#reviewT").innerHTML = `<thead><tr><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Previous → New</th></tr></thead><tbody>` +
     (list.length ? list.map(x => {
+      const head = x.floor !== last ? `<tr class="group"><td colspan="4">${esc(x.floor)}</td></tr>` : "";
+      last = x.floor;
       let note = x.note, src = "";
       const m = /^(\S.*?\.pdf): (.*)$/i.exec(note); if (m) { src = m[1]; note = m[2]; }
       const delta = x.prev !== "" || x.now !== "" ? `${esc(x.prev === "" ? "–" : x.prev)} → <b>${esc(x.now === "" ? "–" : x.now)}</b>` : "";
-      return `<tr><td class="floor">${esc(x.floor)}</td><td><span class="badge b-${x.type}">${x.type}</span></td>
+      return head + `<tr class="sev-${x.type}"><td><span class="badge b-${x.type}">${LABEL[x.type]}</span></td>
         <td>${esc(x.what) || '<span class="zero">–</span>'}</td><td>${esc(note)}${src ? `<span class="src">${esc(src)}</span>` : ""}</td>
         <td class="n delta">${delta}</td></tr>`;
-    }).join("") : `<tr><td colspan="5" class="empty">Nothing matches these filters.</td></tr>`) + "</tbody>";
+    }).join("") : `<tr><td colspan="4" class="empty">Nothing matches these filters.</td></tr>`) + "</tbody>";
 }
 $("#chips").onclick = e => { const b = e.target.closest("[data-t]"); if (!b) return; fType = b.dataset.t;
   document.querySelectorAll("#chips .chip").forEach(c => c.setAttribute("aria-pressed", c === b)); renderReview(); };

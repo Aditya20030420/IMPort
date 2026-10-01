@@ -26,7 +26,7 @@ if d and p:
     wb = openpyxl.load_workbook(out)
     c = wb["Consolidated Details"]
     row = {str(c.cell(r, 2).value).strip(): r for r in range(4, c.max_row + 1)}
-    assert c[f"H{row['SERVICE FLOOR']}"].value == 50 and c[f"M{row['SERVICE FLOOR']}"].value == 47  # R3 legend
+    assert c[f"H{row['SERVICE FLOOR']}"].value == 50 and c[f"M{row['SERVICE FLOOR']}"].value == 47  # R3 drawing (legend agrees)
     assert (c[f"M{row['FIFTH FLOOR']}"].value, c[f"N{row['FIFTH FLOOR']}"].value) == (2, 29)      # lobby vs bedside
     assert (c[f"M{row['EIGHTH FLOOR']}"].value, c[f"N{row['EIGHTH FLOOR']}"].value) == (3, 19)
     assert c[f"S{row['GROUND FLOOR']}"].value == 20                                                # CCTV carried
