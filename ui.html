@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IMPort</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2088%2088%22%3E%3Crect%20width%3D%2288%22%20height%3D%2288%22%20rx%3D%2218%22%20fill%3D%22%23171528%22/%3E%3Cpath%20d%3D%22M18%2024h52v34H58v10H30V58H18z%22%20fill%3D%22%23fff%22/%3E%3Crect%20x%3D%2221.00%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%237ab648%22/%3E%3Crect%20x%3D%2227.25%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%237ab648%22/%3E%3Crect%20x%3D%2233.50%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%23f5821f%22/%3E%3Crect%20x%3D%2239.75%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%23f5821f%22/%3E%3Crect%20x%3D%2246.00%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%235b2a86%22/%3E%3Crect%20x%3D%2252.25%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%235b2a86%22/%3E%3Crect%20x%3D%2258.50%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%231f9dd8%22/%3E%3Crect%20x%3D%2264.75%22%20y%3D%2227%22%20width%3D%224.2%22%20height%3D%2213%22%20rx%3D%221.2%22%20fill%3D%22%231f9dd8%22/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@800&display=swap" rel="stylesheet">
@@ -251,6 +252,61 @@ tr.group td{font-family:Inter,sans-serif;font-weight:700;text-transform:uppercas
 tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
 .alert{border-radius:14px}
 @media (prefers-reduced-transparency:reduce){.card,.bar{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}}
+/* toggle */
+.theme{margin-left:auto;width:40px;height:40px;border-radius:12px;border:1px solid var(--line-2);background:rgba(255,255,255,.6);
+  color:var(--text);display:grid;place-items:center;cursor:pointer;transition:background-color .15s var(--ease),border-color .15s var(--ease)}
+.theme:hover{border-color:#cbd5e1;background:#fff}
+
+/* Dark mode: IMPCE Track's dark palette */
+.dark{color-scheme:dark;
+  --ink:#f1f5f9; --text:#e2e8f0; --muted:#94a3b8; --bg:#0f172a; --card:#1e293b; --line:#1e293b; --line-2:#334155;
+  --purple:#fbbf24; --purple-700:#fcd34d; --purple-50:rgba(245,158,11,.14);
+  --ok:#6ee7b7; --ok-bg:rgba(16,185,129,.14); --warn:#fcd34d; --warn-bg:rgba(245,158,11,.14);
+  --info:#93c5fd; --info-bg:rgba(59,130,246,.16); --bad:#fca5a5; --bad-bg:rgba(239,68,68,.16)}
+.dark body{color:var(--text);background:radial-gradient(rgba(148,163,184,.05) 1px,transparent 1px),
+  radial-gradient(1200px 620px at 100% -8%,rgba(245,158,11,.16),transparent 60%),
+  radial-gradient(1050px 560px at -8% 108%,rgba(59,130,246,.16),transparent 55%),
+  linear-gradient(180deg,#0a1020 0%,#0f172a 100%);
+  background-size:22px 22px,auto,auto,auto;background-attachment:fixed}
+.dark ::selection{background:rgba(245,158,11,.45);color:#f1f5f9}
+.dark *{scrollbar-color:#475569 transparent}.dark ::-webkit-scrollbar-thumb{background:#475569}
+.dark .bar{background:radial-gradient(680px 150px at 100% 0%,rgba(245,158,11,.16),transparent 70%),
+  radial-gradient(560px 150px at 0% 0%,rgba(59,130,246,.16),transparent 70%),
+  linear-gradient(180deg,rgba(15,23,42,.90),rgba(15,23,42,.76));
+  border-bottom-color:rgba(51,65,85,.8);box-shadow:inset 0 1px 0 rgba(148,163,184,.08),0 10px 26px -16px rgba(0,0,0,.7)}
+.dark .bar__mark rect:first-child{fill:#fff}.dark .bar__mark path{fill:#0f172a}
+.dark .brand__n b{color:#c9a8ef}
+.dark .theme{background:rgba(30,41,59,.6)}.dark .theme:hover{background:#334155;border-color:#475569}
+.dark .card{background:rgba(30,41,59,.55);border-color:rgba(51,65,85,.6)}
+.dark .tabs{background:rgba(30,41,59,.94)}
+.dark .drop{background:rgba(15,23,42,.45);border-color:#475569}
+.dark .drop.is-over{background:rgba(245,158,11,.10);border-color:var(--gold)}
+.dark .drop__ico{background:#0f172a;border-color:#334155}
+.dark .btn--line{background:#1e293b;border-color:#334155;color:#e2e8f0}
+.dark .btn--line:hover{background:#334155;border-color:#475569;color:#f1f5f9}
+.dark .btn--ghost:hover{background:#1e293b}
+.dark .btn--primary:disabled{background:rgba(251,191,36,.28);color:#94a3b8}
+.dark .input,.dark .select{background:#0f172a;border-color:#334155;color:#e2e8f0}
+.dark .input:hover{border-color:#475569}
+.dark .input::placeholder{color:#64748b}
+.dark .select option{background:#1e293b;color:#e2e8f0}
+.dark .chip{background:#1e293b;border-color:#334155;color:#cbd5e1}
+.dark .chip:hover{border-color:var(--gold);color:#fbbf24}
+.dark .chip[aria-pressed="true"]{background:#fbbf24;border-color:#fbbf24;color:#0f172a}
+.dark th{background:rgba(15,23,42,.6)}
+.dark tbody tr:hover td{background:rgba(51,65,85,.35)}
+.dark tfoot td{background:rgba(15,23,42,.6);border-top-color:#334155}
+.dark tr.detail>td,.dark tr.detail:hover>td{background:rgba(15,23,42,.45)}
+.dark .rooms,.dark .rooms th{background:#1e293b}
+.dark .rooms tr.flagged td{background:rgba(245,158,11,.08)}
+.dark .zero{color:#475569}
+.dark tr.group td{color:#94a3b8}
+.dark .alert--bad{border-color:rgba(239,68,68,.35)}.dark .alert--warn{border-color:rgba(245,158,11,.35)}
+.dark .stat--warn{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.35)}
+.dark .stat--warn .stat__v,.dark .stat--warn .stat__k{color:#fcd34d}
+.dark .stat--warn .stat__i{background:rgba(15,23,42,.5)}
+.dark .eyebrow{color:#6ee7b7}
+@media (prefers-reduced-transparency:reduce){.dark .card,.dark .bar{background:#1e293b}}
 @media (max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.wrap{padding:22px 16px 48px}.bar__in{padding:10px 16px}.bar__note{display:none}.rhead__a .btn{flex:1}.search{min-width:0;width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -269,6 +325,8 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
   <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.8 9.8 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
@@ -279,6 +337,7 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
 <header class="bar">
   <div class="bar__in">
     <a class="brand" href="/" aria-label="IMPort by IMPCE Consultants"><svg class="bar__mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88"><rect width="88" height="88" rx="18" fill="#171528"/><path d="M18 24h52v34H58v10H30V58H18z" fill="#fff"/><rect x="21.00" y="27" width="4.2" height="13" rx="1.2" fill="#7ab648"/><rect x="27.25" y="27" width="4.2" height="13" rx="1.2" fill="#7ab648"/><rect x="33.50" y="27" width="4.2" height="13" rx="1.2" fill="#f5821f"/><rect x="39.75" y="27" width="4.2" height="13" rx="1.2" fill="#f5821f"/><rect x="46.00" y="27" width="4.2" height="13" rx="1.2" fill="#5b2a86"/><rect x="52.25" y="27" width="4.2" height="13" rx="1.2" fill="#5b2a86"/><rect x="58.50" y="27" width="4.2" height="13" rx="1.2" fill="#1f9dd8"/><rect x="64.75" y="27" width="4.2" height="13" rx="1.2" fill="#1f9dd8"/></svg><span class="brand__t"><span class="brand__n"><b>IMP</b>ort</span><span class="brand__s">by IMPCE Consultants</span></span></a>
+    <button class="theme" id="themeBtn" type="button" aria-label="Switch to dark mode"><svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg></button>
   </div>
 </header>
 
@@ -582,7 +641,7 @@ function renderFloors(rows, floors) {
   const body = floors.map(f => {
     const d = by[f] || {};
     const nr = (res.rooms[f] || []).length;
-    const name = nr ? `<button class="exp" type="button" data-floor="${esc(f)}" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg>${esc(f)} <small>${nr} rooms</small></button>` : esc(f);
+    const name = nr ? `<button class="exp" type="button" data-floor="${esc(f)}" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg>${esc(f)} <small>${nr} room${nr === 1 ? "" : "s"}</small></button>` : esc(f);
     if (d._carried && Object.keys(d).length === 1)
       return `<tr><td class="floor">${name}</td><td colspan="${cols.length}" class="carried">No drawing, copied from the old matrix</td></tr>`;
     return `<tr><td class="floor">${name}</td>${cols.map(([k]) => {
@@ -666,6 +725,24 @@ function selectTab(id) {
 tabs.forEach((t, i) => {
   t.onclick = () => selectTab(t.id);
   t.onkeydown = e => { const d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; selectTab(n.id); n.focus(); } };
+});
+
+/* light / dark: saved per browser; until chosen, follows the system setting */
+const themeBtn = $("#themeBtn");
+function setTheme(dark) {
+  document.documentElement.classList.toggle("dark", dark);
+  themeBtn.querySelector("use").setAttribute("href", dark ? "#i-sun" : "#i-moon");
+  themeBtn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+}
+setTheme(document.documentElement.classList.contains("dark"));
+themeBtn.onclick = () => {
+  const dark = !document.documentElement.classList.contains("dark");
+  setTheme(dark);
+  try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (e) {}
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => {
+  let saved = null; try { saved = localStorage.getItem("theme"); } catch (_) {}
+  if (!saved) setTheme(e.matches);
 });
 
 /* reopen a finished tally after a refresh */
