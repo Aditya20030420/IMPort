@@ -125,7 +125,7 @@ def read_legend(words, spans):
         if k in ("qty", "description", "symbol", "sym"):
             hdr[k] = r
     if "qty" not in hdr or "description" not in hdr:
-        raise ValueError("legend table (Description / Qty) not found")
+        raise ValueError("couldn't find the legend table (it needs Description and Qty columns)")
     d, q = hdr["description"], hdr["qty"]
     xs = hdr.get("symbol", hdr.get("sym", fitz.Rect(d.x0 - 330, 0, 0, 0))).x0 - 20
     nums, last = [], d.y1
@@ -251,7 +251,7 @@ def read_drawing(path):
     tb_x, title, project, dwg, rev = title_block(words)
     keys = floor_keys(title or "") or floor_keys(os.path.basename(path))
     if not keys:
-        raise ValueError(f"can't tell the floor from title '{title}' or file name")
+        raise ValueError(f"couldn't tell which floor this is from the title '{title}' or the file name")
     legend, box = read_legend(words, spans)
     sig_item = {r["sig"]: r["item"] for r in legend if r["sig"] and r["item"]}
     by_text = collections.defaultdict(set)
@@ -278,17 +278,18 @@ def read_drawing(path):
         if c:
             rooms[n]["CO-AX"] = c
             budget -= c
-    flags = [f"legend row not mapped to a matrix column: {r['desc']} ({r['qty']})" for r in legend if not r["item"]]
+    flags = [f"The legend lists '{r['desc']}' ({r['qty']}), but the matrix has no column for it, so it wasn't counted."
+             for r in legend if not r["item"]]
     for it in items:
         if it in untagged:
-            flags.append(f"{it}: symbol has no text tag to count on the plan; legend qty {leg[it]} used")
+            flags.append(f"{it}: this symbol has no text label, so it can't be counted on the drawing. Used the legend number ({leg[it]}).")
         elif it not in leg:
-            flags.append(f"{it}: {plan[it]} symbols on plan but no legend row")
+            flags.append(f"{it}: found {plan[it]} on the drawing, but the legend doesn't list it.")
         elif plan[it] != leg[it]:
-            flags.append(f"{it}: {plan[it]} symbols on plan vs legend {leg[it]}; plan count used")
+            flags.append(f"{it}: found {plan[it]} on the drawing, but the legend says {leg[it]}. Used the drawing count.")
         placed = sum(c[it] for c in rooms.values())
         if placed != items[it]:
-            flags.append(f"{it}: {placed} placed in rooms vs floor total {items[it]}")
+            flags.append(f"{it}: only {placed} of {items[it]} could be matched to a room. Check the room sheet.")
     bedside = sum(rooms[n]["Telephone"] for n in gnames) if gnames else None
     return dict(path=path, keys=keys, title=title, project=project, dwg=dwg, rev=rev, legend=leg, plan=plan,
                 items=items, rooms=rooms, gnames=gnames, bedside=bedside, links=links, anchors=anchors, flags=flags)
@@ -337,14 +338,17 @@ def read_previous(path):
             col = next((v for k, v in FLOOR_HDR if k in h), None)
             if col and col not in cols.values():
                 cols[c.column] = col
-        rows, nc = [], name_col(ws, hr)
+        rows, rownums, nc, total = [], [], name_col(ws, hr), None
         for r in range(hr + 1, ws.max_row + 1):
             name = ws.cell(r, nc).value
             if str(name).strip().upper() == "TOTAL" or any(str(ws.cell(r, c).value).startswith("=") for c in cols):
+                total = r
                 break
             if name and str(name).strip():
                 rows.append((str(name).strip(), {cols[c]: ws.cell(r, c).value for c in cols if num(ws.cell(r, c).value)}))
-        prev["floors"][keys[0]] = dict(sheet=ws.title, a2=ws["A2"].value, rows=rows)
+                rownums.append(r)
+        prev["floors"][keys[0]] = dict(sheet=ws.title, a2=ws["A2"].value, rows=rows, rownums=rownums, hr=hr, nc=nc,
+                                       colidx={v: c for c, v in cols.items()}, total=total)
         prev["title"] = prev["title"] or ws["A1"].value
     if "Consolidated Details" not in wb.sheetnames:
         return prev
@@ -424,17 +428,17 @@ def merge_rows(fl, prev_rows, plates):
                 for c, v in dc[n].items():
                     cols[c] = cols.get(c, 0) + v
             if match[k] != [pn]:
-                note = "matched drawing label " + " + ".join(match[k])
+                note = "Called " + " + ".join(f"'{n}'" for n in match[k]) + " on the drawing."
             if ports(cols) != ports(pc):
-                note = "; ".join(filter(None, [note, plate(cols, "outlets changed, plates estimated")]))
+                note = " ".join(filter(None, [note, plate(cols, "Outlets changed, so the wall plates are a guess. Please check.")]))
         elif any(pc.get(c) for c in DCOLS):
-            note = "no outlets placed in this room on the drawing; drawing columns cleared"
+            note = "No outlets found for this room on the drawing, so its counts were cleared. Check the review PDF."
         rows.append([pn, cols, note])
     taken = {n for v in match.values() for n in v}
     new = [n for n in sorted(dc, key=lambda n: (n in fl["gnames"], n)) if n not in taken]
     for n in new:
         cols = dict(dc[n])
-        rows.append([n, cols, "; ".join(filter(None, ["new room" if prev_rows else "", plate(cols, "plates estimated")]))])
+        rows.append([n, cols, " ".join(filter(None, ["New room (not in the old matrix)." if prev_rows else "", plate(cols, "Wall plates are a guess. Please check.")]))])
     return rows
 
 
@@ -444,13 +448,12 @@ def style_row(ws, r, styles, height):
     ws.row_dimensions[r].height = height
 
 
-def build(drawings, prev, out):
-    wb = openpyxl.load_workbook(TEMPLATE)
-    skel, cons = wb["FLOOR"], wb["Consolidated Details"]
-    review = [["Floor", "Type", "Room / item", "Legend", "Plan", "Previous", "New", "Note"]]
+REVIEW_HEAD = ["Floor", "Type", "Room / item", "Legend", "Plan", "Previous", "New", "Note"]
+
+
+def prepare(drawings, prev, review):
+    """-> floors {key: drawing}, plates {outlet mix: (single, dual)}, sorted floor keys."""
     floors = {k: d for d in drawings for k in d["keys"]}
-    prev = prev or dict(title=None, floors={}, cons={}, groups=[], spare={})
-    title = prev["title"] or next((d["project"] for d in drawings if d["project"]), "")
     plates = collections.defaultdict(collections.Counter)
     for f in prev["floors"].values():
         for _, c in f["rows"]:
@@ -462,12 +465,62 @@ def build(drawings, prev, out):
         pg = [n for n, _ in prev["floors"].get(d["keys"][0], {}).get("rows", []) if n.upper().startswith("GUEST ROOM")]
         if pg and d["gnames"] and len(pg) != len(d["gnames"]):
             review.append([floor_name(d["keys"][0]), "Room", "guest rooms", "", len(d["gnames"]), len(pg), len(d["gnames"]),
-                           "guest room count changed; rooms renumbered 01..n clockwise"])
+                           "The number of guest rooms changed, so rooms were renumbered from 01, going clockwise."])
         elif pg and d["gnames"]:
             ren = dict(zip(d["gnames"], sorted(pg, key=lambda n: [int(x) for x in re.findall(r"\d+", n)])))
             d["rooms"] = {ren.get(n, n): c for n, c in d["rooms"].items()}
             d["anchors"] = {ren.get(n, n): p for n, p in d["anchors"].items()}
             d["gnames"] = [ren[n] for n in d["gnames"]]
+    return floors, plates, keys
+
+
+def count_rows(review, k, fl, pc):
+    """Per-item legend / drawing / old / new rows for one floor."""
+    pv = pc.get("vals", {})
+    for it, (_, _, col) in ITEMS.items():
+        old = num(pv.get("M")) + num(pv.get("N")) + num(pv.get("O")) if it == "Telephone" else pv.get(col)
+        new = fl["items"].get(it, 0)
+        if new or old:
+            review.append([floor_name(k), "Count", it, fl["legend"].get(it, ""), fl["plan"].get(it, ""), "" if old is None else old,
+                           new, "" if not pc or old == new else "Different from the old matrix."])
+
+
+def cons_inputs(fl, old_o, sums_k):
+    """Consolidated input cells for one drawn floor: counts from the drawing, manual totals from its sheet."""
+    v = {col: fl["items"].get(it, 0) for it, (_, _, col) in ITEMS.items()}
+    v["O"] = num(old_o)
+    v["N"] = fl["bedside"] or 0
+    v["M"] = max(0, fl["items"].get("Telephone", 0) - v["N"] - v["O"])
+    v.update({cc: sums_k[fc] for fc, cc in MANUAL.items()})
+    return v
+
+
+def rack_units(sz, X, Y, Z):
+    return sum(num(sz.get(c)) for c in ("AS", "AT", "AU", "AV", "AJ", "AK")) + 2 * (math.ceil(Z / 24 * 2) + math.ceil((X + Y) / 24))
+
+
+def check_sizing(review, where, X, Y, Z, sz):
+    """Flag kept equipment that no longer fits the ports; IMPCE's choice itself is never changed."""
+    cap = lambda a24, a48: 24 * num(sz.get(a24)) + 48 * num(sz.get(a48))
+    for what, ports, a24, a48 in (("PoE", X, "AS", "AT"), ("non-PoE", Y, "AU", "AV")):
+        if ports > cap(a24, a48):
+            m24, m48 = switch_mix(ports)
+            review.append([where, "Sizing", f"{what} switches", "", "", cap(a24, a48), ports,
+                           f"{ports} {what} points, but the switches only have {cap(a24, a48)} ports. Suggest {' + '.join(f'{n} x {p}-port' for n, p in ((m24, 24), (m48, 48)) if n)}."])
+    units, rack = rack_units(sz, X, Y, Z), sum(u * num(sz.get(c)) for c, u in RACKS + [("AQ", 42)])
+    if units + RACK_SPARE_U > rack:
+        review.append([where, "Sizing", "rack", "", "", f"{rack}U", f"{units}U",
+                       f"The equipment needs {units}U plus {RACK_SPARE_U}U spare, but the rack is {rack}U. Suggest a {dict(RACKS)[pick_rack(units)]}U rack."])
+
+
+def build(drawings, prev, out):
+    """New project (no old matrix): lay the workbook out from template.xlsx."""
+    wb = openpyxl.load_workbook(TEMPLATE)
+    skel, cons = wb["FLOOR"], wb["Consolidated Details"]
+    review = [REVIEW_HEAD]
+    prev = prev or dict(title=None, floors={}, cons={}, groups=[], spare={})
+    title = prev["title"] or next((d["project"] for d in drawings if d["project"]), "")
+    floors, plates, keys = prepare(drawings, prev, review)
 
     # floor sheets
     fst = {r: [copy(c._style) for c in skel[r]] for r in (6, 7)}
@@ -484,7 +537,7 @@ def build(drawings, prev, out):
             rows = merge_rows(fl, pf["rows"] if pf else [], plates)
         else:
             rows = [[n, dict(c), ""] for n, c in (pf["rows"] if pf else [])]
-            review.append([floor_name(k), "Carried", "", "", "", "", "", "no drawing: floor sheet and Consolidated row carried from previous matrix"])
+            review.append([floor_name(k), "Carried", "", "", "", "", "", "No drawing for this floor. Copied as it was from the old matrix."])
         for i, (n, cols, note) in enumerate(rows):
             r = 6 + i
             style_row(sh, r, fst[6], fh[6])
@@ -520,14 +573,7 @@ def build(drawings, prev, out):
         for c in SIZING:
             v.pop(c, None)
         if fl:
-            for it, (_, _, col) in ITEMS.items():
-                v[col] = fl["items"].get(it, 0)
-            tel = fl["items"].get("Telephone", 0)
-            v["O"] = num(v.get("O"))
-            v["N"] = fl["bedside"] or 0
-            v["M"] = max(0, tel - v["N"] - v["O"])
-            for fc, cc in MANUAL.items():
-                v[cc] = sums[k][fc]
+            v.update(cons_inputs(fl, v.get("O"), sums[k]))
         cons.cell(r, 1, r - 3)
         cons.cell(r, 2, pc.get("name") or (fl and len(fl["keys"]) == 1 and fl["title"]) or floor_name(k))
         for c, x in v.items():
@@ -536,14 +582,7 @@ def build(drawings, prev, out):
             if cons[f"{c}{r}"].value is None:
                 cons[f"{c}{r}"] = 0
         if fl:
-            pv = pc.get("vals", {})
-            for it, (_, _, col) in ITEMS.items():
-                old = num(pv.get("M")) + num(pv.get("N")) + num(pv.get("O")) if it == "Telephone" else pv.get(col)
-                new = fl["items"].get(it, 0)
-                lg, pl = fl["legend"].get(it, ""), fl["plan"].get(it, "")
-                if new or old:
-                    review.append([floor_name(k), "Count", it, lg, pl, "" if old is None else old, new,
-                                   "" if not pc or old == new else "changed from previous matrix"])
+            count_rows(review, k, fl, pc)
     for d in drawings:
         for f in d["flags"]:
             review.append([" & ".join(floor_name(k) for k in d["keys"]), "Drawing", "", "", "", "", "", f])
@@ -572,31 +611,19 @@ def build(drawings, prev, out):
             for c in MERGED:
                 cons.merge_cells(f"{c}{a}:{c}{b}")
         if not any(cons[f"C{pos[k]}"].value for k in g):
-            review.append([floor_name(g[0]), "Sizing", "IDF", "", "", "", "", "no IDF rack assigned: ports not in any rack/switch sizing"])
+            review.append([floor_name(g[0]), "Sizing", "IDF", "", "", "", "", "No rack is assigned to this floor, so its points aren't counted in any rack or switch."])
             continue
         idfs += 1
         s = lambda cols: sum(num(cons[f"{c}{pos[k]}"].value) for k in g for c in cols)
         X, Y, Z = s("PQRS"), s("HIJK"), s("MNO")
-        AB, AC = math.ceil(Z / 24 * 2), math.ceil((X + Y) / 24)
         old = next((sz for ks, sz in prev["groups"] if ks == frozenset(g)), None)
         if old:  # keep IMPCE's equipment choice, only check it still fits
             sz = old
-            cap = lambda a24, a48: 24 * num(sz.get(a24)) + 48 * num(sz.get(a48))
-            for what, ports, a24, a48 in (("PoE", X, "AS", "AT"), ("non-PoE", Y, "AU", "AV")):
-                if ports > cap(a24, a48):
-                    m24, m48 = switch_mix(ports)
-                    review.append([floor_name(g[0]), "Sizing", f"{what} switches", "", "", cap(a24, a48), ports,
-                                   f"{ports} {what} ports exceed switch capacity {cap(a24, a48)}; rule suggests {m24}x24 + {m48}x48"])
+            check_sizing(review, floor_name(g[0]), X, Y, Z, sz)
         else:
             sz = {"AI": 2, "AJ": 1, "AW": 2}
             (sz["AS"], sz["AT"]), (sz["AU"], sz["AV"]) = switch_mix(X), switch_mix(Y)
-        units = sum(num(sz.get(c)) for c in ("AS", "AT", "AU", "AV", "AJ", "AK")) + 2 * (AB + AC)
-        rack = sum(u * num(sz.get(c)) for c, u in RACKS + [("AQ", 42)])
-        if not old:
-            sz[pick_rack(units)] = 1
-        elif units + RACK_SPARE_U > rack:
-            review.append([floor_name(g[0]), "Sizing", "rack", "", "", f"{rack}U", f"{units}U",
-                           f"{units}U of equipment + {RACK_SPARE_U}U spare exceeds the {rack}U rack; rule suggests {dict(RACKS)[pick_rack(units)]}U"])
+            sz[pick_rack(rack_units(sz, X, Y, Z))] = 1
         for c, x in sz.items():
             cons[f"{c}{a}"] = x
 
@@ -612,9 +639,9 @@ def build(drawings, prev, out):
     need = math.ceil(12 * idfs / 48)
     if not ps:
         cons[f"AK{r}"] = need
-        review.append(["SERVER ROOM", "Sizing", "racks", "", "", "", "", "server room racks not sized: fill AP/AQ"])
+        review.append(["SERVER ROOM", "Sizing", "racks", "", "", "", "", "Server room racks weren't worked out. Fill them in by hand (columns AP/AQ)."])
     elif num(ps["vals"].get("AK")) < need:
-        review.append(["SERVER ROOM", "Sizing", "48-port LIU", "", "", ps["vals"].get("AK"), need, f"{idfs} IDFs x 12 fibres need {need} LIU"])
+        review.append(["SERVER ROOM", "Sizing", "48-port LIU", "", "", ps["vals"].get("AK"), need, f"{idfs} floor racks need {need} fibre panels (48-port LIU); the old matrix has {ps['vals'].get('AK')}."])
     cons[f"AI{r}"], cons[f"AW{r}"] = f"=SUM(AI4:AI{last})", f"=SUM(AW4:AW{last})"
     t = r + 1
     spare = prev["spare"] or pat[6]
@@ -630,23 +657,205 @@ def build(drawings, prev, out):
     for c in pat[7]:
         cons[f"{c}{t + 2}"] = f"=ROUNDUP({c}{t}+{c}{t + 1},0)"
 
-    # review sheet
     wb.remove(skel)
-    rs = wb.create_sheet("Tally Review")
+    wb.save(out)
+    restore_theme(TEMPLATE, out)
+    return review, [floor_name(k) for k in keys], rooms_out
+
+
+# references in a formula, single cells or ranges (sheet-qualified refs aren't used in the matrix)
+REF = re.compile(r"(?<![A-Za-z!$])(\$?)([A-Z]{1,3})(\$?)(\d+)(?::(\$?)([A-Z]{1,3})(\$?)(\d+))?(?![\d(])")
+
+
+def insert_row(ws, at):
+    """Insert a blank row at `at` styled like the row above, keeping formulas and merges right (openpyxl
+    itself only moves cell values). References at or below `at` move down, and a multi-row range that ends
+    just above `at` grows to take the new row, so a TOTAL =SUM(C6:C37) also counts a room added at row 38."""
+    grow = lambda r1, r2: r2 >= at or (r2 == at - 1 and r1 < r2)
+
+    def fix(m):
+        r1 = int(m.group(4))
+        a = f"{m.group(1)}{m.group(2)}{m.group(3)}{r1 + (r1 >= at)}"
+        if m.group(6) is None:
+            return a
+        r2 = int(m.group(8))
+        return f"{a}:{m.group(5)}{m.group(6)}{m.group(7)}{r2 + grow(r1, r2)}"
+
+    moved = [(m.min_col, m.min_row, m.max_col, m.max_row) for m in ws.merged_cells.ranges if grow(m.min_row, m.max_row)]
+    kept = {(r, c): copy(ws.cell(r, c)._style) for c1, r1, c2, r2 in moved for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)}
+    for c1, r1, c2, r2 in moved:
+        ws.unmerge_cells(start_row=r1, start_column=c1, end_row=r2, end_column=c2)
+    heights = {r: d.height for r, d in list(ws.row_dimensions.items()) if r >= at}
+    ws.insert_rows(at)
+    for r in sorted(heights, reverse=True):
+        ws.row_dimensions[r + 1].height = heights[r]
+    ws.row_dimensions[at].height = ws.row_dimensions[at - 1].height
+    for row in ws.iter_rows():
+        for c in row:
+            if isinstance(c.value, str) and c.value.startswith("="):
+                c.value = REF.sub(fix, c.value)
+    for (r, c), st in kept.items():  # unmerging drops the borders of the inner cells; put them back
+        ws.cell(r + (r >= at), c)._style = st
+    for c in ws[at - 1]:
+        ws.cell(at, c.column)._style = copy(c._style)
+    for c1, r1, c2, r2 in moved:
+        ws.merge_cells(start_row=r1 + (r1 >= at), start_column=c1, end_row=r2 + grow(r1, r2), end_column=c2)
+
+
+def update(drawings, prev_path, out):
+    """Write the drawing counts into a copy of the user's own matrix: same sheets, rows, merges, formulas
+    and styles. Only count cells change; rooms or floors that are new on the drawings get rows / sheets
+    inserted in the same style."""
+    prev = read_previous(prev_path)
+    wb = openpyxl.load_workbook(prev_path)
+    review = [REVIEW_HEAD]
+    floors, plates, keys = prepare(drawings, prev, review)
+    sums, rooms_out = {}, {}
+    for k in keys:
+        pf, fl = prev["floors"].get(k), floors.get(k)
+        if not fl:
+            review.append([floor_name(k), "Carried", "", "", "", "", "", "No drawing for this floor. Left as it was in the old matrix."])
+            if pf:
+                rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note="") for n, cols in pf["rows"]]
+            continue
+        if pf:
+            ws, slots, old_rows = wb[pf["sheet"]], list(pf["rownums"]), pf["rows"]
+        else:  # floor not in the old matrix: copy the nearest floor sheet's layout and empty it
+            src = min((f for f in prev["floors"].items() if not any(m.min_row > f[1]["hr"] for m in wb[f[1]["sheet"]].merged_cells.ranges)),
+                      key=lambda f: abs(f[0] - k), default=None)
+            if not src:
+                review.append([floor_name(k), "Room", "", "", "", "", "", "Couldn't add a sheet for this floor; its rooms are only in the review."])
+                continue
+            pf = dict(src[1])
+            ws = wb.copy_worksheet(wb[pf["sheet"]])
+            ws.title = floor_name(k)
+            wb.move_sheet(ws, wb.sheetnames.index(pf["sheet"]) + (1 if src[0] < k else 0) - len(wb.sheetnames) + 1)
+            ws["A2"] = floor_name(k)
+            for r in pf["rownums"]:
+                for c in ws[r]:
+                    c.value = None
+            slots, old_rows = list(pf["rownums"]), []
+            review.append([floor_name(k), "Room", "", "", "", "", "", f"New floor: added a sheet laid out like '{src[1]['sheet']}'."])
+        rows = merge_rows(fl, old_rows, plates)
+        total, serial = pf["total"], max([num(ws.cell(r, 1).value) for r in slots] or [0])
+        for i, (n, cols, note) in enumerate(rows):
+            if i < len(slots):
+                r = slots[i]
+            else:
+                r = total or ws.max_row + 1
+                if total:
+                    insert_row(ws, r)
+                    total += 1
+                serial += 1
+                ws.cell(r, 1, serial)
+            if i >= len(old_rows):
+                ws.cell(r, pf["nc"], n)
+                if i < len(slots):
+                    ws.cell(r, 1, i + 1)
+            for std, c in pf["colidx"].items():
+                if std in DCOLS or std in "NO":
+                    ws.cell(r, c).value = cols.get(std) or None
+            if note:
+                review.append([floor_name(k), "Room", n, "", "", "", "", note])
+        sums[k] = {c: sum(num(cols.get(c)) for _, cols, _ in rows) for c in "CDEFGHIJKLMNO"}
+        rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note=note) for n, cols, note in rows]
+
+    cons = wb["Consolidated Details"]
+    rowof = {k: c["row"] for k, c in prev["cons"].items()}
+    for k in keys:
+        fl = floors.get(k)
+        if not fl or k not in sums:
+            continue
+        if k not in rowof:  # new floor: insert its row before the next floor up, formulas copied from a one-floor row
+            at = min((r for kk, r in rowof.items() if kk > k), default=None)
+            at = at or next(r for r in range(4, cons.max_row + 1) if str(cons.cell(r, 2).value).strip().upper() == "TOTAL")
+            pat = next((r for r in rowof.values() if re.fullmatch(rf"=SUM\(P{r}:S{r}\)", str(cons[f"X{r}"].value))), None)
+            insert_row(cons, at)
+            rowof = {kk: r + (r >= at) for kk, r in rowof.items()}
+            rowof[k] = at
+            if pat:
+                pat += pat >= at
+                for c in cons[pat][23:]:
+                    if isinstance(c.value, str) and c.value.startswith("="):
+                        cons.cell(at, c.column, re.sub(rf"(?<=[A-Z]){pat}(?!\d)", str(at), c.value))
+            cons.cell(at, 1, 0)
+            cons.cell(at, 2, floor_name(k))
+            tot = next((r for r in range(at, cons.max_row + 1) if str(cons.cell(r, 2).value).strip().upper() == "TOTAL"), None)
+            for c in cons[tot] if tot else []:  # a TOTAL that adds rows one by one (=SUM(X4+X6+...)) gets the new row too
+                v, col = c.value, c.column_letter
+                if isinstance(v, str) and "+" in v and ":" not in v and f"{col}{at}" not in v:
+                    refs = re.findall(r"(?<![A-Z$])([A-Z]{1,3})\d+", v[1:])
+                    if refs and set(refs) == {col}:
+                        c.value = v[:-1] + f"+{col}{at})" if v.endswith(")") else v + f"+{col}{at}"
+            review.append([floor_name(k), "Sizing", "rack", "", "", "", "",
+                           "New floor: added a Consolidated row, but no rack is assigned, so fill in its rack and switches."])
+        r = rowof[k]
+        for c, x in cons_inputs(fl, cons[f"O{r}"].value, sums[k]).items():
+            cons[f"{c}{r}"] = x
+        count_rows(review, k, fl, prev["cons"].get(k, {}))
+    serial = [r for r in sorted(rowof.values()) if isinstance(cons.cell(r, 1).value, int)]
+    for i, r in enumerate(serial, 1):  # keep the S.No. column counting 1, 2, 3 after an inserted floor
+        cons.cell(r, 1, i)
+    for d in drawings:
+        for f in d["flags"]:
+            review.append([" & ".join(floor_name(k) for k in d["keys"]), "Drawing", "", "", "", "", "", f])
+    idfs = 0
+    for ks, sz in prev["groups"]:
+        if sz and all(k in rowof for k in ks):
+            idfs += 1
+            s = lambda cols: sum(num(cons[f"{c}{rowof[k]}"].value) for k in ks for c in cols)
+            check_sizing(review, floor_name(min(ks)), s("PQRS"), s("HIJK"), s("MNO"), sz)
+    ps = prev["cons"].get(100)
+    need = math.ceil(12 * idfs / 48)
+    if ps and num(ps["vals"].get("AK")) < need:
+        review.append(["SERVER ROOM", "Sizing", "48-port LIU", "", "", ps["vals"].get("AK"), need,
+                       f"{idfs} floor racks need {need} fibre panels (48-port LIU); the old matrix has {ps['vals'].get('AK')}."])
+    wb.save(out)
+    restore_theme(prev_path, out)
+    return review, [floor_name(k) for k in keys], rooms_out
+
+
+def restore_theme(src, out):
+    """openpyxl keeps the theme XML but drops what it points at (e.g. a theme texture image), leaving a broken
+    link Excel may offer to 'repair'. Copy those parts back from the source workbook."""
+    import zipfile
+    with zipfile.ZipFile(src) as zs, zipfile.ZipFile(out) as zo:
+        have = set(zo.namelist())
+        extra = {n: zs.read(n) for n in zs.namelist() if n not in have and (n.startswith("xl/theme/") or n.startswith("xl/media/"))}
+        if not extra:
+            return
+        parts = {n: zo.read(n) for n in zo.namelist()}
+    ct = parts["[Content_Types].xml"].decode()
+    for ext, mime in (("jpeg", "image/jpeg"), ("jpg", "image/jpeg"), ("png", "image/png"), ("emf", "image/x-emf")):
+        if any(n.endswith("." + ext) for n in extra) and f'Extension="{ext}"' not in ct:
+            ct = ct.replace("<Default ", f'<Default Extension="{ext}" ContentType="{mime}"/><Default ', 1)
+    parts["[Content_Types].xml"] = ct.encode()
+    parts.update(extra)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+
+
+def write_review(drawings, review, path):
+    """The review list as its own workbook, so the matrix stays exactly in the user's format."""
+    wb = openpyxl.Workbook()
+    rs = wb.active
+    rs.title = "Tally Review"
     rs.append(["Drawing", "Title", "Drawing no.", "Rev", "Floors"])
     for d in drawings:
         rs.append([os.path.basename(d["path"]), d["title"], d["dwg"], d["rev"], ", ".join(floor_name(k) for k in d["keys"])])
     rs.append([])
-    for row in review:
-        rs.append(row)
+    plain = {"Type": "Type", "Count": "Count", "Room": "Room", "Drawing": "Drawing", "Sizing": "Equipment", "Carried": "Carried over"}
+    rs.append(["Floor", "Type", "Room or item", "On legend", "On drawing", "Old matrix", "New matrix", "What to check"])
+    for row in review[1:]:
+        rs.append([row[0], plain[row[1]]] + row[2:])
     for row in (1, len(drawings) + 3):
         for c in rs[row]:
             c.font = Font(bold=True)
     for col, w in zip("ABCDEFGH", (34, 26, 30, 9, 12, 9, 9, 90)):
         rs.column_dimensions[col].width = w
     rs.auto_filter.ref = f"A{len(drawings) + 3}:H{rs.max_row}"
-    wb.save(out)
-    return review, [floor_name(k) for k in keys], rooms_out
+    wb.save(path)
 
 
 def review_pdf(drawings, out):
@@ -673,7 +882,7 @@ def review_pdf(drawings, out):
 def run(pdfdir, out, previous=None, progress=None):
     """Build OUT and OUT_review.pdf; progress(step, total, message) is called as work proceeds."""
     if previous and os.path.abspath(previous) == os.path.abspath(out):
-        raise SystemExit("refusing to overwrite the previous matrix; pick a new output file")
+        raise SystemExit("That's the old matrix file. Choose a different name for the new one.")
     say = progress or (lambda i, n, m: None)
     paths = sorted(glob.glob(os.path.join(pdfdir, "**", "*.pdf"), recursive=True))
     total = len(paths) + 2
@@ -683,19 +892,21 @@ def run(pdfdir, out, previous=None, progress=None):
         try:
             drawings.append(read_drawing(p))
         except Exception as e:  # one bad sheet shouldn't sink the rest; it is reported
-            errors.append(f"{os.path.basename(p)}: {e}")
+            errors.append(f"{os.path.basename(p)}: couldn't read this drawing, {e}")
     if not drawings:
-        raise SystemExit("no readable drawings" + (": " + "; ".join(errors) if errors else " (no PDFs found)"))
+        raise SystemExit("None of the drawings could be read: " + "; ".join(errors) if errors else "No PDF drawings were found.")
     for d in drawings:
         d["flags"] = [f"{os.path.basename(d['path'])}: {f}" for f in d["flags"]]
-    drawings[0]["flags"] += [f"SKIPPED {e}" for e in errors]
-    say(len(paths), total, "Building the workbook")
-    review, floors, rooms = build(drawings, read_previous(previous) if previous else None, out)
+    drawings[0]["flags"] += [f"{e} (this drawing was skipped)" for e in errors]
+    say(len(paths), total, "Writing the Excel")
+    review, floors, rooms = update(drawings, previous, out) if previous else build(drawings, None, out)
+    review_xlsx = os.path.splitext(out)[0] + "_review.xlsx"
+    write_review(drawings, review, review_xlsx)
     pdf = os.path.splitext(out)[0] + "_review.pdf"
     say(len(paths) + 1, total, "Drawing the review PDF")
     review_pdf(drawings, pdf)
     say(total, total, "Done")
-    return dict(out=out, pdf=pdf, review=review, skipped=errors, floors=floors, rooms=rooms,
+    return dict(out=out, pdf=pdf, review_xlsx=review_xlsx, review=review, skipped=errors, floors=floors, rooms=rooms,
                 project=next((d["project"] for d in drawings if d["project"]), ""),
                 drawings=[dict(file=os.path.basename(d["path"]), title=d["title"], dwg=d["dwg"], rev=d["rev"],
                                floors=[floor_name(k) for k in d["keys"]]) for d in drawings])
@@ -747,7 +958,7 @@ if __name__ == "__main__":
         diff(a[1], a[2])
     elif len(a) in (2, 4) and (len(a) == 2 or a[2] == "--previous"):
         r = run(a[0], a[1], a[3] if len(a) == 4 else None, lambda i, n, m: print(f"[{i}/{n}] {m}"))
-        print(f"wrote {r['out']} ({len(r['review']) - 1} review rows) and {r['pdf']}")
+        print(f"wrote {r['out']}, {r['review_xlsx']} ({len(r['review']) - 1} rows to check) and {r['pdf']}")
         for e in r["skipped"]:
             print("SKIPPED", e)
     else:

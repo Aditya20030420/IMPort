@@ -64,7 +64,8 @@ def status(job):
     j = JOBS.get(job) or abort(404)
     r = j["result"]
     return jsonify(step=j["step"], total=j["total"], message=j["message"], error=j["error"], done=r is not None,
-                   result=r and dict(r, out=os.path.basename(r["out"]), pdf=os.path.basename(r["pdf"])))
+                   result=r and dict(r, out=os.path.basename(r["out"]), pdf=os.path.basename(r["pdf"]),
+                                     review_xlsx=os.path.basename(r["review_xlsx"])))
 
 
 @app.get("/api/file/<job>/<name>")

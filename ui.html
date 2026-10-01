@@ -233,7 +233,6 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
   <div class="bar__in">
     <img src="/static/logo.png" alt="IMPCE Consultants">
     <span class="bar__title">Port Matrix Tally</span>
-    <span class="bar__note"><svg class="ico"><use href="#i-lock"/></svg>Runs on this PC. Drawings never leave it.</span>
   </div>
 </header>
 
@@ -241,8 +240,8 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
   <!-- 1. setup -->
   <section id="setup" aria-labelledby="setup-h">
     <div class="lead">
-      <h1 id="setup-h">Tally ICT drawings into the port matrix</h1>
-      <p>Drop in the floor layouts, add the previous matrix if there is one, and get the Excel back in IMPCE format with every discrepancy flagged.</p>
+      <h1 id="setup-h">Count the drawings into a port matrix</h1>
+      <p>Add the floor drawings and, if you have one, the last matrix. You'll get a new copy of that Excel with the counts filled in (same sheets, layout and formulas), plus a separate list of anything to check. Your files aren't changed.</p>
     </div>
     <div id="err" class="alert alert--bad" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
@@ -262,19 +261,19 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
         </div>
         <ul class="files" id="listD" aria-label="Selected drawings"></ul>
         <div class="files__sum" id="sumD" hidden><span class="num"></span><button class="linkbtn" type="button" id="clearD">Clear all</button></div>
-        <p class="help">One PDF per floor; a typical sheet like "6TH &amp; 7TH" counts for both floors. The legend table needs Symbol / Description / Qty columns.</p>
+        <p class="help">One PDF per floor. A sheet that covers two floors, like "6TH &amp; 7TH", counts for both.</p>
       </div>
 
       <div class="stack">
         <div class="card step">
-          <div class="step__head"><span class="step__n">2</span><h2>Previous matrix</h2><span class="tag">Optional</span></div>
+          <div class="step__head"><span class="step__n">2</span><h2>Old matrix</h2><span class="tag">Optional</span></div>
           <div class="drop drop--sm" id="dropP">
-            <div class="drop__t">Drop last revision's matrix (.xlsx)</div>
+            <div class="drop__t">Drop the last matrix Excel (.xlsx)</div>
             <div class="drop__btns"><button class="btn btn--line" type="button" id="pickPrev"><svg class="ico"><use href="#i-sheet"/></svg>Choose file</button></div>
             <input type="file" id="inPrev" accept=".xlsx" hidden>
           </div>
-          <ul class="files" id="listP" aria-label="Previous matrix"></ul>
-          <p class="help">Carries CCTV, panic, ACS, wall plates, risers, racks and switches over by room name. Leave it empty for a new project.</p>
+          <ul class="files" id="listP" aria-label="Old matrix"></ul>
+          <p class="help">Copies over the things the drawings don't show (CCTV, panic buttons, access control, wall plates, racks and switches), room by room. Leave it empty for a new project.</p>
         </div>
 
         <div class="card step">
@@ -283,7 +282,7 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
             <label for="outName">File name</label>
             <div class="suffix"><input class="input" id="outName" value="port_matrix" autocomplete="off" spellcheck="false"><span>.xlsx</span></div>
           </div>
-          <div style="margin-top:18px"><button class="btn btn--primary btn--lg" type="button" id="run" disabled>Run tally</button></div>
+          <div style="margin-top:18px"><button class="btn btn--primary btn--lg" type="button" id="run" disabled>Count drawings</button></div>
           <p class="help" id="runHint">Add at least one drawing to start.</p>
         </div>
       </div>
@@ -293,7 +292,7 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
   <!-- 2. progress -->
   <section id="progress" hidden>
     <div class="card prog" role="status" aria-live="polite">
-      <h2>Tallying the drawings</h2>
+      <h2>Counting the drawings</h2>
       <p class="prog__msg" id="pMsg">Uploading</p>
       <div class="track" aria-hidden="true"><i id="pBar"></i></div>
       <p class="prog__count num" id="pCount"></p>
@@ -305,12 +304,13 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
   <section id="results" hidden aria-labelledby="res-h">
     <div class="rhead">
       <div class="rhead__t">
-        <div class="eyebrow"><svg class="ico"><use href="#i-check"/></svg>Tally complete</div>
+        <div class="eyebrow"><svg class="ico"><use href="#i-check"/></svg>Done</div>
         <h1 id="res-h"></h1>
         <p id="resSub"></p>
       </div>
       <div class="rhead__a">
         <a class="btn btn--primary" id="dlX" href="#"><svg class="ico"><use href="#i-download"/></svg>Download matrix</a>
+        <a class="btn btn--line" id="dlR" href="#"><svg class="ico"><use href="#i-download"/></svg>Check list</a>
         <a class="btn btn--line" id="dlP" href="#"><svg class="ico"><use href="#i-download"/></svg>Review PDF</a>
         <button class="btn btn--ghost" type="button" id="again"><svg class="ico"><use href="#i-reset"/></svg>New tally</button>
       </div>
@@ -320,20 +320,20 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
     <div class="stats">
       <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-layers"/></svg></span><div><div class="stat__k">Floors</div><div class="stat__v" id="sFloors"></div></div></div>
       <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-plug"/></svg></span><div><div class="stat__k">Outlets counted</div><div class="stat__v" id="sOutlets"></div></div></div>
-      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><div><div class="stat__k">Changed vs previous</div><div class="stat__v" id="sChanged"></div></div></div>
-      <div class="card stat" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><div><div class="stat__k">Items to review</div><div class="stat__v" id="sReview"></div></div></div>
+      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><div><div class="stat__k">Changed from old matrix</div><div class="stat__v" id="sChanged"></div></div></div>
+      <div class="card stat" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><div><div class="stat__k">Things to check</div><div class="stat__v" id="sReview"></div></div></div>
     </div>
 
     <div class="card">
       <div class="tabs" role="tablist" aria-label="Results">
         <button class="tab" role="tab" id="t-floors" aria-controls="p-floors" aria-selected="true">Floors</button>
-        <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="false" tabindex="-1">Review items <span class="pill num" id="reviewPill"></span></button>
+        <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="false" tabindex="-1">To check <span class="pill num" id="reviewPill"></span></button>
         <button class="tab" role="tab" id="t-drawings" aria-controls="p-drawings" aria-selected="false" tabindex="-1">Drawings</button>
         <button class="tab" role="tab" id="t-pdf" aria-controls="p-pdf" aria-selected="false" tabindex="-1">Review PDF</button>
       </div>
 
       <div class="panel" role="tabpanel" id="p-floors" aria-labelledby="t-floors">
-        <p class="help" style="margin:0 0 12px">Counts written to the Consolidated sheet. <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> the legend disagrees with the symbols counted on the drawing (the drawing count is used); "was" is the previous matrix.</p>
+        <p class="help" style="margin:0 0 12px">These are the counts going into the Excel. <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> means the legend says a different number from what's drawn (we used what's drawn). "Was" shows the old matrix. Click a floor to see its rooms.</p>
         <div class="tablewrap"><table id="floorsT"></table></div>
       </div>
 
@@ -342,7 +342,7 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
           <div class="chips" id="chips" role="group" aria-label="Filter by type"></div>
           <span class="grow"></span>
           <select class="select" id="fFloor" aria-label="Filter by floor"></select>
-          <label class="search"><svg class="ico"><use href="#i-search"/></svg><input class="input" id="fText" type="search" placeholder="Search rooms or notes" aria-label="Search rooms or notes"></label>
+          <label class="search"><svg class="ico"><use href="#i-search"/></svg><input class="input" id="fText" type="search" placeholder="Search" aria-label="Search rooms and notes"></label>
         </div>
         <div class="tablewrap"><table id="reviewT"></table></div>
       </div>
@@ -359,7 +359,7 @@ tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
           <span><i style="background:#cc0066"></i>Signage</span>
           <span style="margin-left:auto"><a class="linkbtn" id="pdfNew" target="_blank" rel="noopener" style="display:inline-flex;gap:6px;align-items:center"><svg class="ico" style="width:14px;height:14px"><use href="#i-open"/></svg>Open in a new tab</a></span>
         </div>
-        <p class="help" style="margin:0 0 12px">Every line joins an outlet to the room it was counted in; guest rooms are numbered at the bedside phone. Use it to spot outlets that landed in the wrong room.</p>
+        <p class="help" style="margin:0 0 12px">Each line joins an outlet to the room it was counted in. Guest room numbers sit at the bedside phone. Look for lines going to the wrong room.</p>
         <iframe class="pdf" id="pdfFrame" title="Review PDF"></iframe>
       </div>
     </div>
@@ -374,8 +374,8 @@ const ico = n => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg
 const DWG = /\.(pdf|zip|rar|7z)$/i, XLSX = /\.xlsx$/i;
 const ITEMS = [["Data","Data"],["Telephone","Telephone"],["In-Room WiFi","In-room Wi-Fi"],["Indoor WiFi","Indoor Wi-Fi"],
                ["Outdoor WiFi","Outdoor Wi-Fi"],["IPTV","IPTV"],["CO-AX","Co-ax"],["Digital Signage","Signage"]];
-const TYPES = [["all","All"],["Sizing","Equipment"],["Drawing","Drawing issues"],["Room","Rooms to check"],["Carried","Carried over"]];
-const LABEL = {Sizing: "Equipment", Drawing: "Drawing", Room: "Room", Carried: "Carried"};
+const TYPES = [["all","All"],["Sizing","Equipment"],["Drawing","Drawing"],["Room","Rooms"],["Carried","Copied over"]];
+const LABEL = {Sizing: "Equipment", Drawing: "Drawing", Room: "Room", Carried: "Copied over"};
 const RANK = {Sizing: 0, Drawing: 1, Room: 2, Carried: 3};
 
 let drawings = [], previous = null, nameTouched = false, res = null, job = null;
@@ -413,7 +413,7 @@ function renderSetup() {
      <button class="iconbtn" type="button" id="rmPrev" aria-label="Remove ${esc(previous.name)}">${ico("x")}</button></li>` : "";
   $("#run").disabled = !drawings.length;
   $("#runHint").textContent = drawings.length
-    ? (previous ? "Manual columns will be carried from the previous matrix." : "No previous matrix: CCTV, plates and racks start empty or estimated.")
+    ? (previous ? "CCTV, wall plates, racks and switches will be copied from the old matrix." : "No old matrix, so CCTV, wall plates and racks will be empty or guessed.")
     : "Add at least one drawing to start.";
 }
 
@@ -490,7 +490,7 @@ async function poll(id) {
   job = id;
   try {
     const r = await fetch("/api/job/" + id);
-    if (!r.ok) throw new Error("This tally is no longer available. Run it again.");
+    if (!r.ok) throw new Error("These results are gone (the app was restarted). Please run it again.");
     const j = await r.json();
     if (j.error) throw new Error(j.error);
     if (j.done) return showResults(j.result);
@@ -512,7 +512,7 @@ function showResults(r) {
   const changes = counts.filter(x => x.note);
   $("#res-h").textContent = r.project || "Port matrix";
   $("#resSub").textContent = `${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"} · ${r.floors.length} floors · ${r.out}`;
-  $("#dlX").href = fileUrl(r.out, true); $("#dlP").href = fileUrl(r.pdf, true);
+  $("#dlX").href = fileUrl(r.out, true); $("#dlP").href = fileUrl(r.pdf, true); $("#dlR").href = fileUrl(r.review_xlsx, true);
   $("#sFloors").textContent = r.floors.length;
   $("#sOutlets").textContent = counts.reduce((s, x) => s + (+x.now || 0), 0).toLocaleString();
   $("#sChanged").textContent = changes.length;
@@ -520,7 +520,7 @@ function showResults(r) {
   $("#sReviewCard").classList.toggle("stat--warn", issues.length > 0);
   $("#reviewPill").textContent = issues.length;
   const sk = $("#skipped"); sk.hidden = !r.skipped.length;
-  sk.querySelector("span").textContent = r.skipped.length ? "Skipped: " + r.skipped.join(" · ") : "";
+  sk.querySelector("span").textContent = r.skipped.length ? "Some drawings couldn't be read and were skipped: " + r.skipped.join(" · ") : "";
   renderFloors(rows, r.floors); renderFilters(rows); renderReview(); renderDrawings(r.drawings);
   $("#pdfFrame").removeAttribute("src"); $("#pdfNew").href = fileUrl(r.pdf);
   const t = /tab=(\w+)/.exec(location.hash);
@@ -538,7 +538,7 @@ function renderFloors(rows, floors) {
     const nr = (res.rooms[f] || []).length;
     const name = nr ? `<button class="exp" type="button" data-floor="${esc(f)}" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg>${esc(f)} <small>${nr} rooms</small></button>` : esc(f);
     if (d._carried && Object.keys(d).length === 1)
-      return `<tr><td class="floor">${name}</td><td colspan="${cols.length}" class="carried">No drawing: carried from the previous matrix</td></tr>`;
+      return `<tr><td class="floor">${name}</td><td colspan="${cols.length}" class="carried">No drawing, copied from the old matrix</td></tr>`;
     return `<tr><td class="floor">${name}</td>${cols.map(([k]) => {
       const c = d[k]; if (!c) return `<td class="n zero">–</td>`;
       tot[k] += +c.now || 0;
@@ -588,7 +588,7 @@ function renderReview() {
     (!q || `${x.floor} ${x.what} ${x.note}`.toLowerCase().includes(q)))
     .sort((a, b) => order(a.floor) - order(b.floor) || RANK[a.type] - RANK[b.type]);
   let last = null;
-  $("#reviewT").innerHTML = `<thead><tr><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Previous → New</th></tr></thead><tbody>` +
+  $("#reviewT").innerHTML = `<thead><tr><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Old → New</th></tr></thead><tbody>` +
     (list.length ? list.map(x => {
       const head = x.floor !== last ? `<tr class="group"><td colspan="4">${esc(x.floor)}</td></tr>` : "";
       last = x.floor;

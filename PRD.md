@@ -16,10 +16,10 @@ Drop in a folder of ICT layout PDFs and get back the port matrix workbook, in IM
 
 ## 4. Inputs and outputs
 **Input:** folder of single-page vector PDFs, IMPCE title block and legend table (Symbol / Description / Qty); optionally the previous matrix (`--previous`) to carry manual columns from.
-**Output:** a new workbook built from `template.xlsx` (IMPCE's format; the previous matrix is never modified):
-1. Consolidated Details: one row per floor, drawing columns from legends, manual columns carried, derived formulas regenerated, shared-IDF groups kept.
-2. One sheet per floor with a row per room.
-3. **Tally Review** sheet: drawing register, then per floor and item legend qty / symbols on plan / previous / new, plus every room-level and sizing flag.
+**Output** (the uploaded files are never modified):
+1. With an old matrix: a copy of **that exact workbook** with only the count cells updated. Sheets, rows, merges, formulas, styles and any extra cells stay as they were. Rooms or floors that are new on the drawings get rows / a sheet inserted in the same style, and totals are extended to include them.
+2. Without one (new project): a workbook laid out from `template.xlsx` (IMPCE's format).
+3. `<out>_review.xlsx`: the check list (drawing register, per floor and item legend / drawing / old / new, room and equipment flags), kept out of the matrix itself.
 4. `<out>_review.pdf`: every drawing with a line from each outlet to the room it was counted in.
 
 ## 5. Functional requirements

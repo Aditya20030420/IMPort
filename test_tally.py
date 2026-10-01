@@ -30,6 +30,11 @@ if d and p:
     assert (c[f"M{row['FIFTH FLOOR']}"].value, c[f"N{row['FIFTH FLOOR']}"].value) == (2, 29)      # lobby vs bedside
     assert (c[f"M{row['EIGHTH FLOOR']}"].value, c[f"N{row['EIGHTH FLOOR']}"].value) == (3, 19)
     assert c[f"S{row['GROUND FLOOR']}"].value == 20                                                # CCTV carried
+    old = openpyxl.load_workbook(p)
+    assert [s for s in wb.sheetnames if s != "FIRST FLOOR"] == old.sheetnames                    # the user's own workbook
+    assert "Tally Review" not in wb.sheetnames and os.path.exists(out.replace(".xlsx", "_review.xlsx"))
+    assert c[f"X{row['FIRST FLOOR']}"].value == f"=SUM(P{row['FIRST FLOOR']}:S{row['FIRST FLOOR']})"  # inserted row has formulas
+    assert f"X{row['FIRST FLOOR']}" in c[f"X{row['TOTAL']}"].value                              # and is in the TOTAL
     g5 = wb["5TH FLOOR"]
     rooms = [r for r in range(6, g5.max_row) if str(g5.cell(r, 2).value).startswith("GUEST ROOM")]
     assert len(rooms) == 29 and sum(g5.cell(r, 5).value == 2 for r in rooms) == 4                  # 29 rooms, 4 suites
