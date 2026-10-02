@@ -260,9 +260,9 @@ def find_shape(tmpl, rad, ix, skip):
     return hits
 
 
-def shape_syms(page, M, rows, skip):
+def shape_syms(paths, M, rows, skip):
     """Sym for every copy on the plan of these legend rows' symbols (skip(point) drops the legend and title block)"""
-    raw = [p for p in page.get_cdrawings()
+    raw = [p for p in paths
            if not (p.get("fill") is None and p.get("color") and len({round(v, 2) for v in p["color"]}) == 1
                    and 0.02 < p["color"][0] < 0.98)]  # grey outlines are the architect's drawing
     tmpls = [[] for _ in rows]
@@ -287,9 +287,71 @@ def shape_syms(page, M, rows, skip):
     return out
 
 
-def room_labels(lines):
+class Walls:
+    """Wall lines from the architect's wall layers, so an outlet isn't given to the room on the other side of a wall."""
+    G = 25.0  # grid cell, pt
+
+    def __init__(self, paths, M):
+        segs = []
+        for p in paths:
+            layer = (p.get("layer") or "").rsplit("$", 1)[-1]  # nested CAD blocks: "BLOCK$0$I-(Hatch) Wall"
+            if not re.search(r"wall", layer, re.I) or re.search(r"panel|patt|low", layer, re.I):
+                continue
+            for it in p["items"]:
+                if it[0] == "l":
+                    segs.append((*it[1], *it[2]))
+                elif it[0] == "c":
+                    segs.append((*it[1], *it[4]))
+                elif it[0] in ("re", "qu"):
+                    if it[0] == "re":
+                        x0, y0, x1, y1 = it[1][:4]
+                        q = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                    else:
+                        q = [it[1][0], it[1][1], it[1][3], it[1][2]]
+                    segs += [(*q[i], *q[(i + 1) % 4]) for i in range(4)]
+        a = np.array(segs, dtype=float).reshape(-1, 4)
+        x0, y0 = M.a * a[:, 0] + M.c * a[:, 1] + M.e, M.b * a[:, 0] + M.d * a[:, 1] + M.f
+        x1, y1 = M.a * a[:, 2] + M.c * a[:, 3] + M.e, M.b * a[:, 2] + M.d * a[:, 3] + M.f
+        self.seg = np.stack([x0, y0, x1, y1], axis=1)
+        self.cells = collections.defaultdict(list)
+        g = self.G
+        for i, (ax, ay, bx, by) in enumerate(self.seg):
+            for cx in range(int(min(ax, bx) // g), int(max(ax, bx) // g) + 1):
+                for cy in range(int(min(ay, by) // g), int(max(ay, by) // g) + 1):
+                    self.cells[cx, cy].append(i)
+
+    def __len__(self):
+        return len(self.seg)
+
+    def crossed(self, px, py, qx, qy, skip=5.0):
+        """walls crossed going from the outlet P to the label Q, ignoring the wall the outlet is mounted on"""
+        L, g = math.hypot(qx - px, qy - py), self.G
+        cand = set()
+        for k in range(int(L / (g / 2)) + 2):
+            t = min(k * g / 2 / L, 1) if L else 0
+            cx, cy = int((px + t * (qx - px)) // g), int((py + t * (qy - py)) // g)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    cand.update(self.cells.get((cx + dx, cy + dy), ()))
+        if not cand or not L:
+            return 0
+        a = self.seg[list(cand)]
+        rx, ry, sx, sy = qx - px, qy - py, a[:, 2] - a[:, 0], a[:, 3] - a[:, 1]
+        den = rx * sy - ry * sx
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = ((a[:, 0] - px) * sy - (a[:, 1] - py) * sx) / den
+            u = ((a[:, 0] - px) * ry - (a[:, 1] - py) * rx) / den
+        d = np.sort(t[(den != 0) & (u >= 0) & (u <= 1) & (t * L > skip) & (t < 1)] * L)
+        return int(len(d) and 1 + np.count_nonzero(np.diff(d) > 4))  # a wall's two faces and hatching count once
+
+
+def room_labels(lines, known=()):
     """Stack grey text lines into room labels. Area-tagged (SQM) labels are rooms, furniture words are not,
-    room words are; anything else must be near the font size of the area-tagged room names."""
+    room words are; anything else must be near the font size of the area-tagged room names. Text that names a
+    room of this floor in the current matrix (known) is a room whatever its size (MAITRE DE, COLD FOOD)."""
+    # close in full, not just word by word: a lone "OFFICE" or "ROOM" doesn't name BACK OFFICE
+    is_known = lambda n: any(difflib.SequenceMatcher(None, norm(n), norm(k)).ratio() >= 0.75 and score(n, k) >= 0.88
+                             for k in known)
     groups = []
     for t, r, sz in sorted(lines, key=lambda l: (l[1].y0, l[1].x0)):
         for g in groups:
@@ -301,19 +363,31 @@ def room_labels(lines):
                 break
         else:
             groups.append([[(t, sz)], fitz.Rect(r), sz])
-    out = []
+    out, named = [], []
     for ts, r, _ in groups:
         area = any(re.search(r"SQ\.?\s*M", t, re.I) for t, _ in ts)
         keep = [(t, z) for t, z in ts if not NOISE.match(t.strip().upper()) and re.search(r"[A-Za-z]", DIMS.sub(" ", t))]
         name = re.sub(r"\s+", " ", DIMS.sub(" ", " ".join(t for t, _ in keep))).strip(" -.:,").upper()
-        if re.search(r"[A-Z]{3}", name) and len(name.split()) <= 7:  # longer is a drawing note, not a room
+        if keep and is_known(name):
+            named.append((name, r, max(z for _, z in keep), area))
+        elif re.search(r"[A-Z]{3}", name) and len(name.split()) <= 7:  # longer is a drawing note, not a room
             out.append((name, r, max(z for _, z in keep), area))
     sizes = sorted(o[2] for o in out if o[3]) or [max((o[2] for o in out), default=0)]
     thr = 0.8 * sizes[len(sizes) // 2]
-    return [o for o in out if o[3] or (not FURNITURE.search(o[0]) and (ROOMWORD.search(o[0]) or o[2] >= thr))]
+    out = named + [o for o in out if o[3] or (not FURNITURE.search(o[0]) and (ROOMWORD.search(o[0]) or o[2] >= thr))]
+    # one name written twice (FRONT DESK, FRONT DESK) is two rooms when the matrix numbers them (FRONT DESK 01, 02)
+    # ponytail: numbered in reading order (top to bottom, left to right), which may not be the matrix's order
+    for n, c in collections.Counter(o[0] for o in out).items():
+        if c > 1 and any(score(f"{n} 01", k) >= 0.88 for k in known):
+            same = sorted((o for o in out if o[0] == n), key=lambda o: (round(o[1].y0 / 20), o[1].x0))
+            out = [o for o in out if o[0] != n] + [(f"{n} {i:02d}", *o[1:]) for i, o in enumerate(same, 1)]
+    return out
 
 
-def assign(syms, labels, guest):
+WALL_COST = 75  # pt added per wall between an outlet and a room name; ponytail: calibration knob
+
+
+def assign(syms, labels, guest, walls=None):
     """-> rooms {name: Counter(item)}, guest room names, links [(x, y, tx, ty, item)], anchors {name: (x, y)}"""
     rooms, links, anchors, gnames, rest = collections.defaultdict(collections.Counter), [], {}, [], syms
     if guest:
@@ -359,10 +433,13 @@ def assign(syms, labels, guest):
             ids = set(map(id, used))
             rest = [s for s in syms if id(s) not in ids]
     for s in rest:
-        # ponytail: nearest label ignores walls; a desk by a partition can land in the next room. Upgrade path:
-        # reject label links that cross a wall line. The review PDF shows every link so misses are easy to spot.
+        # nearest room name, counting each wall in between as WALL_COST further away: outlets sit on walls,
+        # often closer to the next room's name than to their own. The review PDF shows every link.
         if labels:
-            n, r, _, _ = min(labels, key=lambda l: rdist(s.x, s.y, l[1]))
+            near = sorted(labels, key=lambda l: rdist(s.x, s.y, l[1]))[:8]
+            cost = lambda l: rdist(s.x, s.y, l[1]) + (WALL_COST * walls.crossed(s.x, s.y, (l[1].x0 + l[1].x1) / 2,
+                                                                                (l[1].y0 + l[1].y1) / 2) if walls else 0)
+            n, r, _, _ = min(near, key=cost)
             tx, ty = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
         else:
             n, tx, ty = "GENERAL", s.x, s.y
@@ -372,7 +449,8 @@ def assign(syms, labels, guest):
     return rooms, gnames, links, anchors
 
 
-def read_drawing(path):
+def read_drawing(path, known=None):
+    """known: {floor key: room names in the current matrix}, so rooms written small on the drawing still count"""
     page = fitz.open(path)[0]
     M = page.rotation_matrix  # work in the orientation the sheet is viewed in
     words = [(fitz.Rect(w[:4]) * M, w[4]) for w in page.get_text("words")]
@@ -415,8 +493,10 @@ def read_drawing(path):
     # symbols with no text tag (co-ax), or whose tags aren't text on this sheet, are found by their shape
     found = collections.Counter(s.item for s in syms)
     shaped = [r for r in legend if r["item"] and r["qty"] and not found[r["item"]]]
+    paths = page.get_cdrawings()
     if shaped:
-        syms += shape_syms(page, M, shaped, lambda p: box.contains(p) or p.x >= (tb_x or 1e9))
+        syms += shape_syms(paths, M, shaped, lambda p: box.contains(p) or p.x >= (tb_x or 1e9))
+    walls = Walls(paths, M)
     leg, plan = collections.Counter(), collections.Counter(s.item for s in syms)
     for r in legend:
         if r["item"]:
@@ -426,7 +506,8 @@ def read_drawing(path):
     untagged = {r["item"] for r in legend if r["item"]} - {r["item"] for r in legend if r["sig"]} - set(plan)
     items = {it: leg[it] if it in untagged else plan[it] for it in ITEMS if it in leg or plan[it]}
     guest = "In-Room WiFi" in items
-    rooms, gnames, links, anchors = assign(syms, room_labels(lines), guest)
+    labels = room_labels(lines, [n for k in keys for n in (known or {}).get(k, [])])
+    rooms, gnames, links, anchors = assign(syms, labels, guest, walls if len(walls) else None)
     budget = items.get("CO-AX", 0) if "CO-AX" in untagged else 0  # co-ax sits with a TV; guest rooms first
     for n in gnames + sorted(set(rooms) - set(gnames)):
         c = min(rooms[n]["IPTV"], budget)
@@ -1076,10 +1157,11 @@ def run(pdfdir, out, previous=None, progress=None):
     paths = sorted(glob.glob(os.path.join(pdfdir, "**", "*.pdf"), recursive=True))
     total = len(paths) + 2
     drawings, errors = [], []
+    known = {k: [n for n, _ in f["rows"]] for k, f in read_previous(previous)["floors"].items()} if previous else {}
     for i, p in enumerate(paths):
         say(i, total, f"Reading {os.path.basename(p)}")
         try:
-            drawings.append(read_drawing(p))
+            drawings.append(read_drawing(p, known))
         except Exception as e:  # one bad sheet shouldn't sink the rest; it is reported
             errors.append(f"{os.path.basename(p)}: couldn't read this drawing, {e}")
     if not drawings:

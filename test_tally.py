@@ -28,6 +28,24 @@ tally.room_review("THIRD FLOOR", [["FRONY DESK 01", {}, [("cleared", "", "FRONY 
 assert [r[1] for r in review] == ["Room", "New", "Plates", "Names"] and review[0][2] == "2 rooms", review
 assert "Maybe renamed: FRONY DESK 01 -> FRONT DESK." in review[0][7] and "BAR ->" not in review[0][7], review[0][7]
 
+# walls: an outlet goes to the room on its side of a wall, even when the next room's name is closer
+walls = tally.Walls([{"layer": "BLOCK$0$I-(Hatch) Wall", "items": [("l", (50, 0), (50, 100))]},
+                     {"layer": "I-Furniture", "items": [("l", (70, 0), (70, 100))]}], tally.fitz.Identity)
+assert walls.crossed(10, 50, 90, 50) == 1 and walls.crossed(60, 50, 90, 50) == 0  # furniture isn't a wall
+assert walls.crossed(52, 50, 10, 50) == 0  # the wall an outlet is mounted on doesn't count
+lab = lambda n, x: (n, tally.fitz.Rect(x, 45, x + 10, 55), 9, True)
+out = tally.Sym("D", "Data", 60, 50, 1)
+assert list(tally.assign([out], [lab("A", 20), lab("B", 100)], False)[0]) == ["A"]  # nearest name, no walls
+assert list(tally.assign([out], [lab("A", 20), lab("B", 100)], False, walls)[0]) == ["B"]
+
+# a room written small counts when the current matrix has it; a name written twice is numbered when the matrix numbers it
+R = tally.fitz.Rect
+lines = [("LOBBY 20 SQM", R(0, 0, 60, 9), 9), ("MAITRE DE", R(200, 0, 230, 5), 5),
+         ("FRONT DESK", R(400, 0, 440, 9), 9), ("FRONT DESK", R(500, 0, 540, 9), 9)]
+assert "MAITRE DE" not in [l[0] for l in tally.room_labels(lines)]
+names = sorted(l[0] for l in tally.room_labels(lines, ["MAITRE DE", "FRONY DESK 01", "FRONY DESK 02"]))
+assert names == ["FRONT DESK 01", "FRONT DESK 02", "LOBBY", "MAITRE DE"], names
+
 # shape matching: a scaled, turned copy is found even with its shading cut into different pieces;
 # the same outlines without the shading, or a lone circle, are not
 red, blue = ((1.0, 0.0, 0.0), None), ((0.0, 0.0, 1.0), (0.0, 0.0, 1.0))
