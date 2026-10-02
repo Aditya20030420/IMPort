@@ -232,6 +232,12 @@ def read_drawing(path):
     page = fitz.open(path)[0]
     M = page.rotation_matrix  # work in the orientation the sheet is viewed in
     words = [(fitz.Rect(w[:4]) * M, w[4]) for w in page.get_text("words")]
+    if len(words) < 20:  # a real IT layout carries hundreds of words; without text there is nothing to count
+        img = sum(abs(fitz.Rect(i["bbox"]) & page.rect) for i in page.get_image_info())
+        if img > 0.5 * abs(page.rect):
+            raise ValueError("it's a scanned image, so there's no text to read. Export the PDF from AutoCAD instead of scanning it.")
+        raise ValueError("it has no readable text (the text was probably turned into lines when it was saved). "
+                         "Export it again from AutoCAD as a normal PDF.")
     spans, lines = [], []
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):

@@ -19,6 +19,22 @@ assert tally.score("DIR. OF FINANCE", "DIRECTOR OF FINANCE") >= 0.88
 assert tally.score("STAFF ENTRY", "STAFF PANTRY") < 0.88
 assert tally.score("SERVICE COUNTER 01", "SERVICE COUNTER 02") == 0
 
+# drawings with no text say why instead of counting zero
+d = tempfile.mkdtemp()
+doc = tally.fitz.open(); p = doc.new_page()
+p.insert_image(p.rect, keep_proportion=False, pixmap=tally.fitz.Pixmap(tally.fitz.csRGB, tally.fitz.IRect(0, 0, 60, 40), 0))
+doc.save(os.path.join(d, "5TH FLOOR scan.pdf"))
+doc = tally.fitz.open(); p = doc.new_page(); p.draw_line((10, 10), (500, 700)); doc.save(os.path.join(d, "6TH FLOOR lines.pdf"))
+for f, why in [("5TH FLOOR scan.pdf", "scanned image"), ("6TH FLOOR lines.pdf", "no readable text")]:
+    try:
+        tally.read_drawing(os.path.join(d, f)); raise AssertionError(f)
+    except ValueError as e:
+        assert why in str(e), e
+try:
+    tally.run(d, os.path.join(d, "out.xlsx")); raise AssertionError("run should stop")
+except SystemExit as e:
+    assert "scanned image" in str(e) and "no readable text" in str(e), e
+
 # the local server only answers its own page: no DNS rebinding, no cross-site POSTs
 import app
 c = app.app.test_client()
