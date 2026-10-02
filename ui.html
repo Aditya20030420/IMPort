@@ -118,7 +118,6 @@ button,input,select{font:inherit;color:inherit}
 .eyebrow .ico{width:15px;height:15px}
 .rhead h1{font-size:clamp(20px,2.4vw,26px)}
 .rhead p{margin:4px 0 0;color:var(--muted);font-size:14px}
-.rhead__a{display:flex;gap:8px;flex-wrap:wrap}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
 .stat{padding:16px 18px}
 .stat__k{font-size:13px;color:var(--muted);font-weight:500}
@@ -318,8 +317,41 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
 .btn--primary:disabled{background:#e2e8f0;color:#94a3b8;box-shadow:none}
 .dark .btn--primary:disabled{background:#334155;color:#94a3b8}
 @media (max-width:760px){.runbar{flex-wrap:wrap}.runbar__name{max-width:none;flex-basis:calc(100% - 50px)}.runbar__go{margin-left:0;width:100%;align-items:stretch}.runbar__go .btn--lg{width:100%}}
+/* results page */
+.rhead{align-items:flex-start}
+.rhead #again{margin-left:auto}
+.files3{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:14px;margin-bottom:16px}
+.fcard{display:flex;align-items:center;gap:14px;padding:16px 18px;text-decoration:none;color:inherit;transition:transform .15s var(--ease),border-color .15s var(--ease),box-shadow .15s var(--ease)}
+.fcard:hover{transform:translateY(-2px);border-color:#cbd5e1;box-shadow:0 10px 24px -12px rgba(15,23,42,.25)}
+.fcard__i{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#f1f5f9;color:#475569;flex:none}
+.fcard__i .ico{width:20px;height:20px}
+.fcard__t{display:flex;flex-direction:column;min-width:0}
+.fcard__t b{font-weight:700;color:var(--ink)}
+.fcard__t span{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fcard__dl{margin-left:auto;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;border:1px solid var(--line-2);color:#475569;flex:none}
+.fcard--main{background:linear-gradient(135deg,#fbbf24,#f59e0b);border-color:#f59e0b}
+.fcard--main .fcard__i{background:rgba(255,255,255,.35);color:#0f172a}
+.fcard--main .fcard__t b,.fcard--main .fcard__t span{color:#0f172a}
+.fcard--main .fcard__t span{opacity:.75}
+.fcard--main .fcard__dl{border-color:rgba(15,23,42,.18);background:#0f172a;color:#fbbf24}
+.stat{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;transition:transform .15s var(--ease),border-color .15s var(--ease)}
+.stat:hover{transform:translateY(-2px);border-color:#cbd5e1}
+.stat__k,.stat__v,.stat__s{display:block}
+.stat__s{font-size:12px;color:var(--muted);margin-top:1px}
+.stat--warn .stat__s{color:#b45309}
+td.chg{background:rgba(245,158,11,.07)}
+.gcount{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:var(--line-2);color:var(--muted);font-size:11px;letter-spacing:0}
+.dark .fcard__i,.dark .fcard__dl{background:#0f172a;border-color:#334155;color:#cbd5e1}
+.dark .fcard:hover{border-color:#475569;box-shadow:0 10px 24px -12px rgba(0,0,0,.6)}
+.dark .fcard--main{background:linear-gradient(135deg,#fbbf24,#f59e0b);border-color:#f59e0b}
+.dark .fcard--main .fcard__i{background:rgba(255,255,255,.35);color:#0f172a}
+.dark .fcard--main .fcard__dl{background:#0f172a;color:#fbbf24;border-color:transparent}
+.dark .stat:hover{border-color:#475569}
+.dark .stat--warn .stat__s{color:#fcd34d}
+.dark td.chg{background:rgba(245,158,11,.10)}
+@media (max-width:900px){.files3{grid-template-columns:1fr}}
 @media (max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:560px){.wrap{padding:22px 16px 48px}.bar__in{padding:10px 16px}.bar__note{display:none}.rhead__a .btn{flex:1}.search{min-width:0;width:100%}}
+@media (max-width:560px){.wrap{padding:22px 16px 48px}.bar__in{padding:10px 16px}.bar__note{display:none}.search{min-width:0;width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -426,20 +458,24 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
         <h1 id="res-h"></h1>
         <p id="resSub"></p>
       </div>
-      <div class="rhead__a">
-        <a class="btn btn--primary" id="dlX" href="#"><svg class="ico"><use href="#i-download"/></svg>Download matrix</a>
-        <a class="btn btn--line" id="dlR" href="#"><svg class="ico"><use href="#i-download"/></svg>Check list</a>
-        <a class="btn btn--line" id="dlP" href="#"><svg class="ico"><use href="#i-download"/></svg>Review PDF</a>
-        <button class="btn btn--ghost" type="button" id="again"><svg class="ico"><use href="#i-reset"/></svg>New tally</button>
-      </div>
+      <button class="btn btn--line" type="button" id="again"><svg class="ico"><use href="#i-reset"/></svg>Start over</button>
     </div>
     <div id="skipped" class="alert alert--warn" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
+    <div class="files3">
+      <a class="card fcard fcard--main" id="dlX" href="#"><span class="fcard__i"><svg class="ico"><use href="#i-sheet"/></svg></span>
+        <span class="fcard__t"><b>Port matrix</b><span id="dlXname">Your Excel, with the counts filled in</span></span><span class="fcard__dl"><svg class="ico"><use href="#i-download"/></svg></span></a>
+      <a class="card fcard" id="dlR" href="#"><span class="fcard__i"><svg class="ico"><use href="#i-alert"/></svg></span>
+        <span class="fcard__t"><b>Check list</b><span>Everything worth a second look</span></span><span class="fcard__dl"><svg class="ico"><use href="#i-download"/></svg></span></a>
+      <a class="card fcard" id="dlP" href="#"><span class="fcard__i"><svg class="ico"><use href="#i-file"/></svg></span>
+        <span class="fcard__t"><b>Review PDF</b><span>Each outlet linked to its room</span></span><span class="fcard__dl"><svg class="ico"><use href="#i-download"/></svg></span></a>
+    </div>
+
     <div class="stats">
-      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-layers"/></svg></span><div><div class="stat__k">Floors</div><div class="stat__v" id="sFloors"></div></div></div>
-      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-plug"/></svg></span><div><div class="stat__k">Outlets counted</div><div class="stat__v" id="sOutlets"></div></div></div>
-      <div class="card stat"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><div><div class="stat__k">Changed from old matrix</div><div class="stat__v" id="sChanged"></div></div></div>
-      <div class="card stat" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><div><div class="stat__k">Things to check</div><div class="stat__v" id="sReview"></div></div></div>
+      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-layers"/></svg></span><span><span class="stat__k">Floors</span><span class="stat__v" id="sFloors"></span><span class="stat__s" id="sFloorsS"></span></span></button>
+      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-plug"/></svg></span><span><span class="stat__k">Outlets</span><span class="stat__v" id="sOutlets"></span><span class="stat__s">across all floors</span></span></button>
+      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><span><span class="stat__k">Changed</span><span class="stat__v" id="sChanged"></span><span class="stat__s">vs the old matrix</span></span></button>
+      <button class="card stat" type="button" data-go="t-review" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><span><span class="stat__k">To check</span><span class="stat__v" id="sReview"></span><span class="stat__s">see the list</span></span></button>
     </div>
 
     <div class="card">
@@ -451,7 +487,7 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
       </div>
 
       <div class="panel" role="tabpanel" id="p-floors" aria-labelledby="t-floors">
-        <p class="help" style="margin:0 0 12px">These are the counts going into the Excel. <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> means the legend says a different number from what's drawn (we used what's drawn). "Was" shows the old matrix. Click a floor to see its rooms.</p>
+        <p class="help" style="margin:0 0 12px">Counts going into the Excel. Shaded cells changed from the old matrix; <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> means the legend differs from the drawing. Click a floor to see its rooms.</p>
         <div class="tablewrap"><table id="floorsT"></table></div>
       </div>
 
@@ -629,7 +665,9 @@ function showResults(r) {
   const issues = rows.filter(x => x.type !== "Count");
   const changes = counts.filter(x => x.note);
   $("#res-h").textContent = r.project || "Port matrix";
-  $("#resSub").textContent = `${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"} · ${r.floors.length} floors · ${r.out}`;
+  $("#resSub").textContent = `${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"} counted into ${r.floors.length} floors`;
+  $("#dlXname").textContent = r.out;
+  $("#sFloorsS").textContent = `from ${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"}`;
   $("#dlX").href = fileUrl(r.out, true); $("#dlP").href = fileUrl(r.pdf, true); $("#dlR").href = fileUrl(r.review_xlsx, true);
   $("#sFloors").textContent = r.floors.length;
   $("#sOutlets").textContent = counts.reduce((s, x) => s + (+x.now || 0), 0).toLocaleString();
@@ -663,7 +701,7 @@ function renderFloors(rows, floors) {
       const mismatch = c.legend !== "" && c.plan !== "" && +c.legend !== +c.plan;
       const was = c.note && c.prev !== "" ? `<span class="was">was <b>${esc(c.prev)}</b></span>` : "";
       const tip = mismatch ? ` title="Legend ${esc(c.legend)} · plan ${esc(c.plan)}"` : "";
-      return `<td class="n"${tip}><span class="${+c.now ? "" : "zero"}">${esc(c.now)}</span>${mismatch ? `<span class="flag" role="img" aria-label="legend ${esc(c.legend)}, plan ${esc(c.plan)}"></span>` : ""}${was}</td>`;
+      return `<td class="n${was ? " chg" : ""}"${tip}><span class="${+c.now ? "" : "zero"}">${esc(c.now)}</span>${mismatch ? `<span class="flag" role="img" aria-label="legend ${esc(c.legend)}, plan ${esc(c.plan)}"></span>` : ""}${was}</td>`;
     }).join("")}</tr>`;
   }).join("");
   $("#floorsT").innerHTML = `<thead><tr><th>Floor</th>${cols.map(([, l]) => `<th class="n">${l}</th>`).join("")}</tr></thead>
@@ -708,7 +746,7 @@ function renderReview() {
   let last = null;
   $("#reviewT").innerHTML = `<thead><tr><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Old → New</th></tr></thead><tbody>` +
     (list.length ? list.map(x => {
-      const head = x.floor !== last ? `<tr class="group"><td colspan="4">${esc(x.floor)}</td></tr>` : "";
+      const head = x.floor !== last ? `<tr class="group"><td colspan="4">${esc(x.floor)} <span class="gcount">${list.filter(y => y.floor === x.floor).length}</span></td></tr>` : "";
       last = x.floor;
       let note = x.note, src = "";
       const m = /^(\S.*?\.pdf): (.*)$/i.exec(note); if (m) { src = m[1]; note = m[2]; }
@@ -727,6 +765,11 @@ function renderDrawings(ds) {
   $("#drawT").innerHTML = `<thead><tr><th>File</th><th>Title</th><th>Drawing no.</th><th>Rev</th><th>Counted as</th></tr></thead><tbody>` +
     ds.map(d => `<tr><td>${esc(d.file)}</td><td class="floor">${esc(d.title)}</td><td class="num">${esc(d.dwg)}</td><td>${esc(d.rev)}</td><td>${d.floors.map(esc).join(", ")}</td></tr>`).join("") + "</tbody>";
 }
+
+document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
+  selectTab(b.dataset.go);
+  document.querySelector(".tabs").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"});
+});
 
 /* tabs (arrow keys move between them) */
 const tabs = [...document.querySelectorAll(".tab")];
