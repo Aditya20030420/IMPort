@@ -438,7 +438,7 @@ def merge_rows(fl, prev_rows, plates):
     new = [n for n in sorted(dc, key=lambda n: (n in fl["gnames"], n)) if n not in taken]
     for n in new:
         cols = dict(dc[n])
-        rows.append([n, cols, " ".join(filter(None, ["New room (not in the old matrix)." if prev_rows else "", plate(cols, "Wall plates are a guess. Please check.")]))])
+        rows.append([n, cols, " ".join(filter(None, ["New room (not in the current matrix)." if prev_rows else "", plate(cols, "Wall plates are a guess. Please check.")]))])
     return rows
 
 
@@ -482,7 +482,7 @@ def count_rows(review, k, fl, pc):
         new = fl["items"].get(it, 0)
         if new or old:
             review.append([floor_name(k), "Count", it, fl["legend"].get(it, ""), fl["plan"].get(it, ""), "" if old is None else old,
-                           new, "" if not pc or old == new else "Different from the old matrix."])
+                           new, "" if not pc or old == new else "Different from the current matrix."])
 
 
 def cons_inputs(fl, old_o, sums_k):
@@ -514,7 +514,7 @@ def check_sizing(review, where, X, Y, Z, sz):
 
 
 def build(drawings, prev, out):
-    """New project (no old matrix): lay the workbook out from template.xlsx."""
+    """New project (no current matrix): lay the workbook out from template.xlsx."""
     wb = openpyxl.load_workbook(TEMPLATE)
     skel, cons = wb["FLOOR"], wb["Consolidated Details"]
     review = [REVIEW_HEAD]
@@ -537,7 +537,7 @@ def build(drawings, prev, out):
             rows = merge_rows(fl, pf["rows"] if pf else [], plates)
         else:
             rows = [[n, dict(c), ""] for n, c in (pf["rows"] if pf else [])]
-            review.append([floor_name(k), "Carried", "", "", "", "", "", "No drawing for this floor. Copied as it was from the old matrix."])
+            review.append([floor_name(k), "Carried", "", "", "", "", "", "No drawing for this floor. Copied as it was from the current matrix."])
         for i, (n, cols, note) in enumerate(rows):
             r = 6 + i
             style_row(sh, r, fst[6], fh[6])
@@ -641,7 +641,7 @@ def build(drawings, prev, out):
         cons[f"AK{r}"] = need
         review.append(["SERVER ROOM", "Sizing", "racks", "", "", "", "", "Server room racks weren't worked out. Fill them in by hand (columns AP/AQ)."])
     elif num(ps["vals"].get("AK")) < need:
-        review.append(["SERVER ROOM", "Sizing", "48-port LIU", "", "", ps["vals"].get("AK"), need, f"{idfs} floor racks need {need} fibre panels (48-port LIU); the old matrix has {ps['vals'].get('AK')}."])
+        review.append(["SERVER ROOM", "Sizing", "48-port LIU", "", "", ps["vals"].get("AK"), need, f"{idfs} floor racks need {need} fibre panels (48-port LIU); the current matrix has {ps['vals'].get('AK')}."])
     cons[f"AI{r}"], cons[f"AW{r}"] = f"=SUM(AI4:AI{last})", f"=SUM(AW4:AW{last})"
     t = r + 1
     spare = prev["spare"] or pat[6]
@@ -714,13 +714,13 @@ def update(drawings, prev_path, out):
     for k in keys:
         pf, fl = prev["floors"].get(k), floors.get(k)
         if not fl:
-            review.append([floor_name(k), "Carried", "", "", "", "", "", "No drawing for this floor. Left as it was in the old matrix."])
+            review.append([floor_name(k), "Carried", "", "", "", "", "", "No drawing for this floor. Left as it was in the current matrix."])
             if pf:
                 rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note="") for n, cols in pf["rows"]]
             continue
         if pf:
             ws, slots, old_rows = wb[pf["sheet"]], list(pf["rownums"]), pf["rows"]
-        else:  # floor not in the old matrix: copy the nearest floor sheet's layout and empty it
+        else:  # floor not in the current matrix: copy the nearest floor sheet's layout and empty it
             src = min((f for f in prev["floors"].items() if not any(m.min_row > f[1]["hr"] for m in wb[f[1]["sheet"]].merged_cells.ranges)),
                       key=lambda f: abs(f[0] - k), default=None)
             if not src:
@@ -809,7 +809,7 @@ def update(drawings, prev_path, out):
     need = math.ceil(12 * idfs / 48)
     if ps and num(ps["vals"].get("AK")) < need:
         review.append(["SERVER ROOM", "Sizing", "48-port LIU", "", "", ps["vals"].get("AK"), need,
-                       f"{idfs} floor racks need {need} fibre panels (48-port LIU); the old matrix has {ps['vals'].get('AK')}."])
+                       f"{idfs} floor racks need {need} fibre panels (48-port LIU); the current matrix has {ps['vals'].get('AK')}."])
     wb.save(out)
     restore_theme(prev_path, out)
     return review, [floor_name(k) for k in keys], rooms_out
@@ -846,7 +846,7 @@ def write_review(drawings, review, path):
         rs.append([os.path.basename(d["path"]), d["title"], d["dwg"], d["rev"], ", ".join(floor_name(k) for k in d["keys"])])
     rs.append([])
     plain = {"Type": "Type", "Count": "Count", "Room": "Room", "Drawing": "Drawing", "Sizing": "Equipment", "Carried": "Carried over"}
-    rs.append(["Floor", "Type", "Room or item", "On legend", "On drawing", "Old matrix", "New matrix", "What to check"])
+    rs.append(["Floor", "Type", "Room or item", "On legend", "On drawing", "Current matrix", "New matrix", "What to check"])
     for row in review[1:]:
         rs.append([row[0], plain[row[1]]] + row[2:])
     for row in (1, len(drawings) + 3):
@@ -882,7 +882,7 @@ def review_pdf(drawings, out):
 def run(pdfdir, out, previous=None, progress=None):
     """Build OUT and OUT_review.pdf; progress(step, total, message) is called as work proceeds."""
     if previous and os.path.abspath(previous) == os.path.abspath(out):
-        raise SystemExit("That's the old matrix file. Choose a different name for the new one.")
+        raise SystemExit("That's your current matrix file. Choose a different name for the new one.")
     say = progress or (lambda i, n, m: None)
     paths = sorted(glob.glob(os.path.join(pdfdir, "**", "*.pdf"), recursive=True))
     total = len(paths) + 2

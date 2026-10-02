@@ -389,7 +389,7 @@ td.chg{background:rgba(245,158,11,.07)}
   <section id="setup" aria-labelledby="setup-h">
     <div class="lead">
       <h1 id="setup-h">Drawings in, port matrix out</h1>
-      <p>Add your drawings and the last matrix. IMPort fills in the counts for you.</p>
+      <p>Add your drawings and your current matrix. IMPort fills in the counts for you.</p>
     </div>
     <div id="err" class="alert alert--bad" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
@@ -413,16 +413,16 @@ td.chg{background:rgba(245,158,11,.07)}
       </div>
 
       <div class="card step">
-        <div class="step__head"><span class="step__n">2</span><h2>Old matrix</h2><span class="tag">Optional</span></div>
+        <div class="step__head"><span class="step__n">2</span><h2>Current matrix</h2><span class="tag">Optional</span></div>
         <div class="drop" id="dropP">
           <div class="drop__ico"><svg class="ico"><use href="#i-sheet"/></svg></div>
-          <div class="drop__t">Drop the last matrix here</div>
+          <div class="drop__t">Drop your current matrix here</div>
           <div class="drop__s">Excel file (.xlsx)</div>
           <div class="drop__btns"><button class="btn btn--line" type="button" id="pickPrev"><svg class="ico"><use href="#i-file"/></svg>File</button></div>
           <input type="file" id="inPrev" accept=".xlsx" hidden>
         </div>
-        <ul class="files" id="listP" aria-label="Old matrix"></ul>
-        <p class="help">Keeps CCTV, plates, racks and switches. Skip it for a new project.</p>
+        <ul class="files" id="listP" aria-label="Current matrix"></ul>
+        <p class="help">The Excel to update. CCTV, plates, racks and switches are kept. Skip it for a new project.</p>
       </div>
     </div>
 
@@ -474,7 +474,7 @@ td.chg{background:rgba(245,158,11,.07)}
     <div class="stats">
       <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-layers"/></svg></span><span><span class="stat__k">Floors</span><span class="stat__v" id="sFloors"></span><span class="stat__s" id="sFloorsS"></span></span></button>
       <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-plug"/></svg></span><span><span class="stat__k">Outlets</span><span class="stat__v" id="sOutlets"></span><span class="stat__s">across all floors</span></span></button>
-      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><span><span class="stat__k">Changed</span><span class="stat__v" id="sChanged"></span><span class="stat__s">vs the old matrix</span></span></button>
+      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><span><span class="stat__k">Changed</span><span class="stat__v" id="sChanged"></span><span class="stat__s">vs the current matrix</span></span></button>
       <button class="card stat" type="button" data-go="t-review" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><span><span class="stat__k">To check</span><span class="stat__v" id="sReview"></span><span class="stat__s">see the list</span></span></button>
     </div>
 
@@ -487,7 +487,7 @@ td.chg{background:rgba(245,158,11,.07)}
       </div>
 
       <div class="panel" role="tabpanel" id="p-floors" aria-labelledby="t-floors">
-        <p class="help" style="margin:0 0 12px">Counts going into the Excel. Shaded cells changed from the old matrix; <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> means the legend differs from the drawing. Click a floor to see its rooms.</p>
+        <p class="help" style="margin:0 0 12px">Counts going into the Excel. Shaded cells changed from the current matrix; <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> means the legend differs from the drawing. Click a floor to see its rooms.</p>
         <div class="tablewrap"><table id="floorsT"></table></div>
       </div>
 
@@ -567,7 +567,7 @@ function renderSetup() {
      <button class="iconbtn" type="button" id="rmPrev" aria-label="Remove ${esc(previous.name)}">${ico("x")}</button></li>` : "";
   $("#run").disabled = !drawings.length;
   $("#runHint").textContent = drawings.length
-    ? (previous ? "Ready. CCTV, plates and racks come from the old matrix." : "Ready. New project: CCTV, plates and racks start empty.")
+    ? (previous ? "Ready. CCTV, plates and racks come from the current matrix." : "Ready. New project: CCTV, plates and racks start empty.")
     : "Add a drawing to start.";
 }
 
@@ -694,7 +694,7 @@ function renderFloors(rows, floors) {
     const nr = (res.rooms[f] || []).length;
     const name = nr ? `<button class="exp" type="button" data-floor="${esc(f)}" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg>${esc(f)} <small>${nr} room${nr === 1 ? "" : "s"}</small></button>` : esc(f);
     if (d._carried && Object.keys(d).length === 1)
-      return `<tr><td class="floor">${name}</td><td colspan="${cols.length}" class="carried">No drawing, copied from the old matrix</td></tr>`;
+      return `<tr><td class="floor">${name}</td><td colspan="${cols.length}" class="carried">No drawing, copied from the current matrix</td></tr>`;
     return `<tr><td class="floor">${name}</td>${cols.map(([k]) => {
       const c = d[k]; if (!c) return `<td class="n zero">–</td>`;
       tot[k] += +c.now || 0;
@@ -744,7 +744,7 @@ function renderReview() {
     (!q || `${x.floor} ${x.what} ${x.note}`.toLowerCase().includes(q)))
     .sort((a, b) => order(a.floor) - order(b.floor) || RANK[a.type] - RANK[b.type]);
   let last = null;
-  $("#reviewT").innerHTML = `<thead><tr><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Old → New</th></tr></thead><tbody>` +
+  $("#reviewT").innerHTML = `<thead><tr><th>Type</th><th>Room / item</th><th>Note</th><th class="n">Current → New</th></tr></thead><tbody>` +
     (list.length ? list.map(x => {
       const head = x.floor !== last ? `<tr class="group"><td colspan="4">${esc(x.floor)} <span class="gcount">${list.filter(y => y.floor === x.floor).length}</span></td></tr>` : "";
       last = x.floor;

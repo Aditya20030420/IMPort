@@ -2,7 +2,7 @@
 
 **by IMPCE Consultants.** IMPort counts the ICT outlets on IMPCE floor-plan drawings and fills them into the passive port matrix Excel.
 
-Give it the floor-plan PDFs and last revision's matrix. It counts every data, telephone, Wi-Fi, IPTV, signage and co-ax point drawn on each plan. Then it hands back **the same workbook** with only the counts updated: your sheets, formulas and formatting stay as they are. It also lists everything worth a second look, and makes a review PDF that draws a line from each outlet to the room it was counted in.
+Give it the floor-plan PDFs and the current matrix. It counts every data, telephone, Wi-Fi, IPTV, signage and co-ax point drawn on each plan. Then it hands back **the same workbook** with only the counts updated: your sheets, formulas and formatting stay as they are. It also lists everything worth a second look, and makes a review PDF that draws a line from each outlet to the room it was counted in.
 
 Everything runs on your own PC. Drawings never leave the machine.
 
@@ -10,7 +10,7 @@ Everything runs on your own PC. Drawings never leave the machine.
 
 1. Download `IMPort.exe` from the [latest release](https://github.com/Aditya20030420/IMPort/releases/latest) and double-click it. It opens in your browser at <http://127.0.0.1:5005>.
 2. Add the drawings: PDFs, a folder, or a `.zip` / `.rar`. Use one PDF per floor.
-3. Add the old matrix (optional). The app copies CCTV, wall plates, racks and switches from it. Leave it out for a new project.
+3. Add the current matrix (optional): the Excel you want updated. CCTV, wall plates, racks and switches are kept from it. Leave it out for a new project.
 4. Click **Count drawings**, then download:
    - **Port matrix**: your Excel with the counts filled in
    - **Check list** (`*_review.xlsx`): changed counts, rooms it wasn't sure about, legend vs drawing mismatches
@@ -21,8 +21,8 @@ Keep the black window open while you use the app, and close it to stop. Windows 
 ## How it counts
 
 - **The plan is the truth.** It counts symbol tags (`D`, `TEL`, `WIFI`, `DS`, `IPTV`, `WAP`) and matches them to legend rows by tag and colour. The legend quantity is only a cross-check, and any mismatch is flagged.
-- **Rooms.** Each outlet goes to the nearest room label. Guest rooms are found from the bedside phones: TVs are paired to phones, and rooms are numbered clockwise, keeping the old matrix's room names where the count matches.
-- **Your workbook, not a copy of it.** It updates count cells in place. A room or floor that is new on the drawings gets a row or sheet inserted in the same style, and totals are extended to include it. Without an old matrix it starts from `template.xlsx` (IMPCE's format).
+- **Rooms.** Each outlet goes to the nearest room label. Guest rooms are found from the bedside phones: TVs are paired to phones, and rooms are numbered clockwise, keeping the current matrix's room names where the count matches.
+- **Your workbook, not a copy of it.** It updates count cells in place. A room or floor that is new on the drawings gets a row or sheet inserted in the same style, and totals are extended to include it. Without a current matrix it starts from `template.xlsx` (IMPCE's format).
 
 [PRD.md](PRD.md) has the full rules and requirements.
 
@@ -65,7 +65,7 @@ These are rule checks, plus checks that the local server rejects cross-site requ
 | `tally.py` | Reads the drawings, counts outlets, assigns rooms, writes the Excel and the review files |
 | `app.py` | Local web server (Flask, 127.0.0.1 only) |
 | `ui.html` | The browser interface |
-| `template.xlsx` | Blank IMPCE port matrix, used when there's no old matrix |
+| `template.xlsx` | Blank IMPCE port matrix, used when there's no current matrix |
 | `build_exe.py` | Builds `IMPort.exe` |
 | `fonts/`, `brand/` | Bundled fonts (Inter, Sora; SIL Open Font License) and logo files |
 
