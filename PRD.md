@@ -37,7 +37,7 @@ Drop in a folder of ICT layout PDFs and get back the port matrix workbook, in IM
 | F9 | Recompute rack/switch/patch-panel selection (not just carry over) from port counts and rules | v2 ✅ (computed when absent, validated when carried) |
 | F10 | Floor names / drawing numbers read from title block instead of filename keywords | v2 ✅ |
 | F11 | Revision diff: compare two runs, show what changed between drawing revisions | v3 ✅ |
-| F12 | Count symbols by drawn-symbol geometry (not text labels) for legends without text tags; CCTV/ACS/panic | v3 — not built (needs a drawing set that uses untagged symbols) |
+| F12 | Count symbols by drawn-symbol geometry (not text labels) for legends without text tags; CCTV/ACS/panic | v3 ✅ for untagged legend symbols (co-ax, RG6), matched at any scale/rotation; CCTV/ACS/panic not built (no columns fed from these drawings) |
 
 ## 6. Rules and assumptions (confirm with IMPCE)
 - The **symbols drawn on the plan are the source of truth**; the legend qty is a cross-check (decided by IMPCE). Symbols without a text tag (co-ax) can't be counted from the plan, so they use the legend qty, flagged.

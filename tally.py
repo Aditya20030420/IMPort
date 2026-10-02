@@ -5,7 +5,8 @@
     python app.py                                                  the same, in a browser UI
 
 Per drawing: floor(s) from the title block, legend rows (description -> qty), each plan
-symbol matched to its legend row by tag text + colour, symbols assigned to rooms (nearest
+symbol matched to its legend row by tag text + colour (symbols with no tag, like co-ax, by their
+drawn shape), symbols assigned to rooms (nearest
 room label; guest rooms clustered around their bedside phone). The workbook is built from
 template.xlsx (IMPCE format). Legend qty is the truth for the Consolidated sheet; manual
 columns (CCTV, panic, ACS, plates, risers, racks, switches) are carried from --previous by
@@ -18,6 +19,7 @@ from copy import copy
 import numpy as np, openpyxl, pymupdf as fitz
 from openpyxl.styles import Font
 from scipy.optimize import linear_sum_assignment
+from scipy.spatial import cKDTree
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.xlsx")
 TAGS = {"D": "Data", "TEL": "Telephone", "WIFI": "Indoor WiFi", "DS": "Digital Signage", "IPTV": "IPTV", "WAP": "In-Room WiFi"}
@@ -147,9 +149,142 @@ def read_legend(words, spans):
             continue
         sig = next(((t, c) for t, rr, _, c in spans if t in TAGS and inband(rr) and xs <= rr.x0 < d.x0), None)
         item = next((it for it, (keys, _, _) in ITEMS.items() if any(k in desc.lower() for k in keys)), None)
-        rows.append(dict(desc=desc, qty=n, item=item, sig=sig))
+        rows.append(dict(desc=desc, qty=n, item=item, sig=sig, cell=fitz.Rect(xs, top, d.x0 - 5, bot)))
     box = fitz.Rect(xs, d.y0 - 150, q.x1 + 40, bot if nums else d.y1 + 50)
     return rows, box
+
+
+# ---------- symbol shapes ----------
+# Symbols with no text tag (co-ax) are found by their drawn shape: every copy of a CAD block is the legend's set
+# of vector pieces at some scale and rotation. Outlines are matched piece by piece. Fills, and outlines drawn in
+# many little pieces (shading), are cut up differently in every copy, so those are matched by total amount.
+
+def colour(c):
+    return None if c is None else tuple(round(v, 2) for v in c)
+
+
+def piece(p):
+    """vector path -> (colour key, item types, length, centre x, centre y)"""
+    pts, L = [], 0.0
+    for it in p["items"]:
+        if it[0] == "l":
+            pts += it[1:3]; L += math.dist(it[1], it[2])
+        elif it[0] == "c":
+            pts += [it[1], it[4]]; L += math.dist(it[1], it[2]) + math.dist(it[2], it[3]) + math.dist(it[3], it[4])
+        elif it[0] == "re":
+            x0, y0, x1, y1 = it[1][:4]; pts += [(x0, y0), (x1, y1), (x0, y1), (x1, y0)]; L += 2 * (abs(x1 - x0) + abs(y1 - y0))
+        elif it[0] == "qu":
+            q = it[1]; pts += list(q); L += math.dist(q[0], q[1]) + math.dist(q[1], q[3]) + math.dist(q[3], q[2]) + math.dist(q[2], q[0])
+    if pts:
+        return (colour(p.get("color")), colour(p.get("fill"))), "".join(it[0] for it in p["items"]), L, \
+            sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts)
+
+
+class Pieces:
+    """plan pieces, looked up by position: outlines by (colour, item types), any piece by colour"""
+    def __init__(self, pieces):
+        self.src = {"ct": collections.defaultdict(list), "c": collections.defaultdict(list)}
+        for f in pieces:
+            if f[0][1] is None:
+                self.src["ct"][f[0], f[1]].append(f)
+            self.src["c"][f[0]].append(f)
+        self.trees = {}
+
+    def get(self, kind, key):
+        if (kind, key) not in self.trees:
+            v = self.src[kind].get(key, [])
+            self.trees[kind, key] = (cKDTree(np.array([f[3:5] for f in v])) if v else None, v)
+        return self.trees[kind, key]
+
+
+def find_shape(tmpl, rad, ix, skip):
+    """[(x, y, scale)] for each copy on the plan of the legend symbol made of pieces tmpl (rad: its half size)"""
+    n = collections.Counter(t[0] for t in tmpl)
+    many = {k for k, c in n.items() if k[1] is None and c >= 10}
+    if not any(t[0][1] is None and t[0] not in many for t in tmpl):
+        many = set()  # nothing else to anchor on: match those outlines piece by piece after all
+    shade = lambda t: t[0][1] is not None or t[0] in many
+    fills = collections.defaultdict(float)
+    for t in tmpl:
+        if shade(t):
+            fills[t[0]] += t[2]
+    lines = [t for t in tmpl if not shade(t)]
+    lines = [t for t in lines if t[2] >= 0.03 * sum(t[2] for t in lines)]
+    have = [t for t in lines if ix.get("ct", t[:2])[0] is not None]
+    if (len(lines) < 2 and not (lines and fills)) or len(have) < 0.85 * len(lines):
+        return []  # a lone box or line is everywhere on a plan, so it isn't distinctive enough
+    cx, cy = sum(t[3] for t in tmpl) / len(tmpl), sum(t[4] for t in tmpl) / len(tmpl)
+    # anchor on the template's rarest outline; its farthest outline fixes rotation and mirroring
+    a = min(have, key=lambda t: (len(ix.get("ct", t[:2])[1]), -t[2]))
+    far = [t for t in have if math.dist(t[3:5], a[3:5]) > 0.15 * rad]
+    b = max(far, key=lambda t: math.dist(t[3:5], a[3:5])) if far else None
+    hits, used = [], set()
+    for fa in ix.get("ct", a[:2])[1]:
+        s, (x, y) = fa[2] / a[2], fa[3:5]
+        if id(fa) in used or skip(x, y):
+            continue
+        tol = 0.08 * rad * s + 0.1
+        rots = [(0.0, 1)]  # all outlines share one centre (circles): rotation doesn't matter
+        if b:
+            dab = math.dist(a[3:5], b[3:5]) * s
+            tb, vb = ix.get("ct", b[:2])
+            rots = [(math.atan2(fb[4] - y, fb[3] - x) - math.atan2((b[4] - a[4]) * m, b[3] - a[3]), m)
+                    for fb in (vb[j] for j in tb.query_ball_point((x, y), dab + tol))
+                    if abs(fb[2] - b[2] * s) <= 0.12 * b[2] * s + 0.05 and abs(math.dist((x, y), fb[3:5]) - dab) <= tol
+                    for m in (1, -1)]
+        best = None
+        for th, m in rots:
+            cs, sn = math.cos(th), math.sin(th)
+            place = lambda tx, ty: (x + (cs * (tx - a[3]) - sn * (ty - a[4]) * m) * s, y + (sn * (tx - a[3]) + cs * (ty - a[4]) * m) * s)
+            got = []
+            for t in lines:
+                tr, v = ix.get("ct", t[:2])
+                f = next((v[j] for j in (tr.query_ball_point(place(*t[3:5]), tol) if tr else [])
+                          if abs(v[j][2] - t[2] * s) <= 0.12 * t[2] * s + 0.05 and id(v[j]) not in used
+                          and all(v[j] is not g for g in got)), None)
+                if f:
+                    got.append(f)
+            if len(got) < 0.85 * len(lines):
+                continue
+            px, py = place(cx, cy)
+            amounts = []
+            for k in fills:
+                tr, v = ix.get("c", k)
+                amounts.append(sum(v[j][2] for j in tr.query_ball_point((px, py), rad * s + tol)) if tr else 0)
+            if all(0.6 * w * s <= g <= 1.8 * w * s + 0.2 for w, g in zip(fills.values(), amounts)) and \
+                    (best is None or len(got) > len(best[0])):
+                best = (got, s, px, py)
+        if best:
+            used.update(map(id, best[0])); used.add(id(fa))
+            hits.append((best[2], best[3], round(best[1], 2)))
+    return hits
+
+
+def shape_syms(page, M, rows, skip):
+    """Sym for every copy on the plan of these legend rows' symbols (skip(point) drops the legend and title block)"""
+    raw = [p for p in page.get_cdrawings()
+           if not (p.get("fill") is None and p.get("color") and len({round(v, 2) for v in p["color"]}) == 1
+                   and 0.02 < p["color"][0] < 0.98)]  # grey outlines are the architect's drawing
+    tmpls = [[] for _ in rows]
+    for p in raw:
+        r = fitz.Rect(p["rect"]) * M
+        for t, row in zip(tmpls, rows):
+            if row["cell"].contains(r):
+                t.append(p)
+    keys = {(colour(p.get("color")), colour(p.get("fill"))) for t in tmpls for p in t}
+    ix = Pieces(f for f in (piece(p) for p in raw if (colour(p.get("color")), colour(p.get("fill"))) in keys) if f)
+    out = []
+    for t, row in zip(tmpls, rows):
+        if not t:
+            continue
+        r = fitz.Rect(t[0]["rect"])
+        for p in t[1:]:
+            r |= p["rect"]
+        for x, y, s in find_shape([f for f in map(piece, t) if f], max(r.width, r.height) / 2, ix,
+                                  lambda x, y: skip(fitz.Point(x, y) * M)):
+            pt = fitz.Point(x, y) * M
+            out.append(Sym(row["sig"][0] if row["sig"] else "", row["item"], pt.x, pt.y, s))
+    return out
 
 
 def room_labels(lines):
@@ -211,7 +346,16 @@ def assign(syms, labels, guest):
                     a = min(room_of_tv, key=lambda a: math.hypot(w.x - tv[a].x, w.y - tv[a].y))
                     rooms[name[room_of_tv[a]]][w.item] += 1
                     links.append((w.x, w.y, tel[room_of_tv[a]].x, tel[room_of_tv[a]].y, w.item))
-                used = tel + tv + wap
+                # co-ax (found by shape) feeds a TV: one per TV, matched globally for the same back-to-back reason
+                # ponytail: a guest-floor co-ax away from any TV (corridor) still goes to the nearest TV's room
+                cx, tvs = [s for s in syms if s.item == "CO-AX"], list(room_of_tv)
+                if cx:
+                    D = np.array([[math.hypot(c.x - tv[a].x, c.y - tv[a].y) for a in tvs] for c in cx])
+                    for i, j in zip(*linear_sum_assignment(np.hstack([D] * -(-len(cx) // len(tvs))))):
+                        r = room_of_tv[tvs[j % len(tvs)]]
+                        rooms[name[r]][cx[i].item] += 1
+                        links.append((cx[i].x, cx[i].y, tel[r].x, tel[r].y, cx[i].item))
+                used = tel + tv + wap + cx
             ids = set(map(id, used))
             rest = [s for s in syms if id(s) not in ids]
     for s in rest:
@@ -268,17 +412,22 @@ def read_drawing(path):
         if t in TAGS and not gray(c) and not box.intersects(r) and r.x0 < (tb_x or 1e9):
             it = sig_item.get((t, c)) or (next(iter(by_text[t])) if len(by_text[t]) == 1 else TAGS[t])
             syms.append(Sym(t, it, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, round(sz, 1)))
+    # symbols with no text tag (co-ax), or whose tags aren't text on this sheet, are found by their shape
+    found = collections.Counter(s.item for s in syms)
+    shaped = [r for r in legend if r["item"] and r["qty"] and not found[r["item"]]]
+    if shaped:
+        syms += shape_syms(page, M, shaped, lambda p: box.contains(p) or p.x >= (tb_x or 1e9))
     leg, plan = collections.Counter(), collections.Counter(s.item for s in syms)
     for r in legend:
         if r["item"]:
             leg[r["item"]] += r["qty"]
-    # count what is drawn; the legend is only a cross-check. Symbols with no text tag (co-ax) can't be
-    # counted from the plan text, so those fall back to the legend.
+    # count what is drawn; the legend is only a cross-check. An untagged symbol whose shape wasn't found
+    # either falls back to the legend.
     untagged = {r["item"] for r in legend if r["item"]} - {r["item"] for r in legend if r["sig"]} - set(plan)
     items = {it: leg[it] if it in untagged else plan[it] for it in ITEMS if it in leg or plan[it]}
     guest = "In-Room WiFi" in items
     rooms, gnames, links, anchors = assign(syms, room_labels(lines), guest)
-    budget = items.get("CO-AX", 0)  # co-ax sits with a TV; guest rooms first, capped at the legend qty
+    budget = items.get("CO-AX", 0) if "CO-AX" in untagged else 0  # co-ax sits with a TV; guest rooms first
     for n in gnames + sorted(set(rooms) - set(gnames)):
         c = min(rooms[n]["IPTV"], budget)
         if c:
@@ -288,7 +437,7 @@ def read_drawing(path):
              for r in legend if not r["item"]]
     for it in items:
         if it in untagged:
-            flags.append(f"{it}: this symbol has no text label, so it can't be counted on the drawing. Used the legend number ({leg[it]}).")
+            flags.append(f"{it}: couldn't find this symbol on the drawing (by its label or its shape), so used the legend number ({leg[it]}).")
         elif it not in leg:
             flags.append(f"{it}: found {plan[it]} on the drawing, but the legend doesn't list it.")
         elif plan[it] != leg[it]:
@@ -866,7 +1015,7 @@ def write_review(drawings, review, path):
 
 def review_pdf(drawings, out):
     colors = {"Data": (0, 0, 1), "Telephone": (0, 0.6, 0), "Indoor WiFi": (1, 0.5, 0), "Outdoor WiFi": (1, 0, 0),
-              "In-Room WiFi": (0.6, 0, 0.8), "IPTV": (0, 0.6, 0.6), "Digital Signage": (0.8, 0, 0.4)}
+              "In-Room WiFi": (0.6, 0, 0.8), "IPTV": (0, 0.6, 0.6), "Digital Signage": (0.8, 0, 0.4), "CO-AX": (0.55, 0.3, 0)}
     doc = fitz.open()
     for d in drawings:
         src = fitz.open(d["path"])

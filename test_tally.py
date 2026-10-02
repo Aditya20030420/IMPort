@@ -19,6 +19,17 @@ assert tally.score("DIR. OF FINANCE", "DIRECTOR OF FINANCE") >= 0.88
 assert tally.score("STAFF ENTRY", "STAFF PANTRY") < 0.88
 assert tally.score("SERVICE COUNTER 01", "SERVICE COUNTER 02") == 0
 
+# shape matching: a scaled, turned copy is found even with its shading cut into different pieces;
+# the same outlines without the shading, or a lone circle, are not
+red, blue = ((1.0, 0.0, 0.0), None), ((0.0, 0.0, 1.0), (0.0, 0.0, 1.0))
+tmpl = [(red, "cccc", 31.4, 0, 0), (red, "l", 10, 5, 0), (red, "l", 6, -4, 3)] + [(blue, "lll", 4, 0, 1)] * 4
+turn = lambda x, y, at: (at[0] - 0.5 * y, at[1] + 0.5 * x)  # 90 degrees, half size
+copy_ = lambda at, shade: [(k, t, L * 0.5, *turn(x, y, at)) for k, t, L, x, y in tmpl[:3]] + \
+    ([(blue, "llllll", 4, *turn(0, 1, at)), (blue, "ll", 4, *turn(0, 1, at))] if shade else [])
+plan = copy_((100, 100), True) + copy_((200, 200), False) + [(red, "cccc", 15.7, 300, 300)]
+hits = tally.find_shape(tmpl, 6, tally.Pieces(plan), lambda x, y: False)
+assert len(hits) == 1 and abs(hits[0][0] - 100) < 1 and abs(hits[0][1] - 100) < 1 and hits[0][2] == 0.5, hits
+
 # drawings with no text say why instead of counting zero
 d = tempfile.mkdtemp()
 doc = tally.fitz.open(); p = doc.new_page()

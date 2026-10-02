@@ -20,7 +20,7 @@ Keep the black window open while you use the app, and close it to stop. Windows 
 
 ## How it counts
 
-- **The plan is the truth.** It counts symbol tags (`D`, `TEL`, `WIFI`, `DS`, `IPTV`, `WAP`) and matches them to legend rows by tag and colour. The legend quantity is only a cross-check, and any mismatch is flagged.
+- **The plan is the truth.** It counts symbol tags (`D`, `TEL`, `WIFI`, `DS`, `IPTV`, `WAP`) and matches them to legend rows by tag and colour. Symbols with no text tag, like co-ax, are found by their drawn shape: each one is matched against the legend's copy, at any size or rotation. The legend quantity is only a cross-check, and any mismatch is flagged.
 - **Rooms.** Each outlet goes to the nearest room label. Guest rooms are found from the bedside phones: TVs are paired to phones, and rooms are numbered clockwise, keeping the current matrix's room names where the count matches.
 - **Your workbook, not a copy of it.** It updates count cells in place. A room or floor that is new on the drawings gets a row or sheet inserted in the same style, and totals are extended to include it. Without a current matrix it starts from `template.xlsx` (IMPCE's format).
 
