@@ -19,6 +19,18 @@ assert tally.score("DIR. OF FINANCE", "DIRECTOR OF FINANCE") >= 0.88
 assert tally.score("STAFF ENTRY", "STAFF PANTRY") < 0.88
 assert tally.score("SERVICE COUNTER 01", "SERVICE COUNTER 02") == 0
 
+# the local server only answers its own page: no DNS rebinding, no cross-site POSTs
+import app
+c = app.app.test_client()
+host = {"base_url": f"http://127.0.0.1:{app.PORT}"}
+assert c.get("/", **host).status_code == 200 and c.get("/fonts/inter.woff2", **host).status_code == 200
+assert c.get("/", base_url="http://evil.example").status_code == 403
+assert c.post("/api/run", headers={"Origin": "https://evil.example"}, **host).status_code == 403
+assert c.post("/api/run", **host).status_code == 403  # no Origin at all
+old = tempfile.mkdtemp(prefix="tally_")
+app.purge()
+assert not os.path.exists(old)
+
 d, p = os.environ.get("TALLY_DRAWINGS"), os.environ.get("TALLY_PREVIOUS")
 if d and p:
     out = os.path.join(tempfile.mkdtemp(), "m.xlsx")

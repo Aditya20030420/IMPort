@@ -2,7 +2,7 @@
 
     python app.py        (or double-click Tally.bat) -> opens http://127.0.0.1:5005
 """
-import os, shutil, subprocess, sys, tempfile, threading, uuid, webbrowser
+import glob, os, shutil, subprocess, sys, tempfile, threading, uuid, webbrowser
 
 from flask import Flask, abort, jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
@@ -14,7 +14,29 @@ PORT = 5005
 TAR = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe")  # Windows 10+ bsdtar: zip, rar, 7z
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
-JOBS = {}  # ponytail: in-memory job table; a restart forgets jobs (their files stay in %TEMP%)
+JOBS = {}  # in-memory job table; a restart forgets jobs, and purge() then deletes their files
+ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+
+
+def purge():
+    """Delete the copies of client files left by earlier runs (all of them at startup, finished ones later)."""
+    busy = {j["root"] for j in JOBS.values() if j["result"] is None and j["error"] is None}
+    for job, j in list(JOBS.items()):
+        if j["root"] not in busy:
+            del JOBS[job]
+    for d in glob.glob(os.path.join(tempfile.gettempdir(), "tally_*")):
+        if d not in busy:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@app.before_request
+def local_only():
+    # Other websites open in the browser can reach 127.0.0.1 too: a wrong Host means DNS rebinding,
+    # a foreign Origin means a cross-site POST. Only IMPort's own page gets through.
+    if request.host not in {o.split("//")[1] for o in ORIGINS}:
+        abort(403)
+    if request.method != "GET" and request.headers.get("Origin") not in ORIGINS:
+        abort(403)
 
 
 @app.get("/")
@@ -22,8 +44,14 @@ def index():
     return send_from_directory(HERE, "ui.html")
 
 
+@app.get("/fonts/<name>")
+def font(name):
+    return send_from_directory(os.path.join(HERE, "fonts"), name)
+
+
 @app.post("/api/run")
 def start():
+    purge()  # a new run replaces the last one's files
     root = tempfile.mkdtemp(prefix="tally_")
     dwg = os.path.join(root, "drawings")
     os.makedirs(dwg)
@@ -82,6 +110,7 @@ if __name__ == "__main__":
     if socket.socket().connect_ex(("127.0.0.1", PORT)) == 0:  # already running: just open it
         webbrowser.open(url)
         sys.exit()
+    purge()
     if "--no-browser" not in sys.argv:
         threading.Timer(1, lambda: webbrowser.open(url)).start()
     print(f"IMPort is running at {url}\nKeep this window open while you use it; close it to stop.")

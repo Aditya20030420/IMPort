@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXE = os.path.join(HERE, "dist", "IMPort.exe")
 VENV = os.path.join(HERE, ".venv-build")
 PY = os.path.join(VENV, "Scripts", "python.exe")
-SOURCES = ["app.py", "tally.py", "ui.html", "template.xlsx", "requirements.txt"]
+SOURCES = ["app.py", "tally.py", "ui.html", "template.xlsx", "requirements.txt", "fonts"]
 LOG = os.path.join(HERE, "build", "build.log")
 
 
@@ -38,7 +38,7 @@ def main():
             run(PY, "-m", "pip", "install", "-q", "-r", "requirements.txt", "pyinstaller")
         subprocess.run(["taskkill", "/F", "/IM", "IMPort.exe"], capture_output=True)  # a running copy locks the file
         run(PY, "-m", "PyInstaller", "--noconfirm", "--onefile", "--name", "IMPort",
-            "--add-data", f"{HERE}/ui.html;.", "--add-data", f"{HERE}/template.xlsx;.",
+            "--add-data", f"{HERE}/ui.html;.", "--add-data", f"{HERE}/template.xlsx;.", "--add-data", f"{HERE}/fonts;fonts",
             "--exclude-module", "tkinter", "--distpath", "dist", "--workpath", os.path.join("build", "pyi"),
             "--specpath", "build", "app.py")
         log.write(f"build finished {time.ctime()}\n")
