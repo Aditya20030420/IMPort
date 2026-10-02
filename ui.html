@@ -227,7 +227,7 @@ body{background:radial-gradient(rgba(15,23,42,.045) 1px,transparent 1px),
 .btn{border-radius:12px;min-height:42px;padding:0 20px}
 .btn--primary{background:var(--amber);color:#0f172a;font-weight:700;box-shadow:0 1px 2px rgba(15,23,42,.08)}
 .btn--primary:hover{background:#fcd34d}
-.btn--primary:disabled{background:#fde68a;color:#78716c}
+
 .btn--line{border-color:var(--line-2);color:#475569}
 .btn--line:hover{border-color:#cbd5e1;background:#f8fafc;color:var(--ink)}
 .btn--ghost:hover{background:#f1f5f9}
@@ -284,7 +284,7 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
 .dark .btn--line{background:#1e293b;border-color:#334155;color:#e2e8f0}
 .dark .btn--line:hover{background:#334155;border-color:#475569;color:#f1f5f9}
 .dark .btn--ghost:hover{background:#1e293b}
-.dark .btn--primary:disabled{background:rgba(251,191,36,.28);color:#94a3b8}
+
 .dark .input,.dark .select{background:#0f172a;border-color:#334155;color:#e2e8f0}
 .dark .input:hover{border-color:#475569}
 .dark .input::placeholder{color:#64748b}
@@ -306,6 +306,18 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
 .dark .stat--warn .stat__i{background:rgba(15,23,42,.5)}
 .dark .eyebrow{color:#6ee7b7}
 @media (prefers-reduced-transparency:reduce){.dark .card,.dark .bar{background:#1e293b}}
+/* setup: two equal upload cards, then one run bar */
+.grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.grid .card{display:flex;flex-direction:column}
+.grid .drop{flex:1;display:flex;flex-direction:column;justify-content:center}
+.runbar{margin-top:20px;padding:18px 22px;display:flex;align-items:center;gap:18px}
+.runbar__name{flex:1;max-width:420px}
+.runbar__go{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end}
+.runbar__go .btn--lg{width:auto;min-width:220px}
+.runbar__go .help{margin-top:6px}
+.btn--primary:disabled{background:#e2e8f0;color:#94a3b8;box-shadow:none}
+.dark .btn--primary:disabled{background:#334155;color:#94a3b8}
+@media (max-width:760px){.runbar{flex-wrap:wrap}.runbar__name{max-width:none;flex-basis:calc(100% - 50px)}.runbar__go{margin-left:0;width:100%;align-items:stretch}.runbar__go .btn--lg{width:100%}}
 @media (max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.wrap{padding:22px 16px 48px}.bar__in{padding:10px 16px}.bar__note{display:none}.rhead__a .btn{flex:1}.search{min-width:0;width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -354,41 +366,43 @@ tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--gold)}
         <div class="step__head"><span class="step__n">1</span><h2>Drawings</h2><span class="tag">Required</span></div>
         <div class="drop" id="dropD">
           <div class="drop__ico"><svg class="ico"><use href="#i-upload"/></svg></div>
-          <div class="drop__t">Drop the IT layout PDFs here</div>
-          <div class="drop__s">A folder or the .zip / .rar they came in works too</div>
+          <div class="drop__t">Drop drawings here</div>
+          <div class="drop__s">PDFs, a folder, or a .zip / .rar</div>
           <div class="drop__btns">
-            <button class="btn btn--line" type="button" id="pickFiles"><svg class="ico"><use href="#i-file"/></svg>Choose files</button>
-            <button class="btn btn--line" type="button" id="pickFolder"><svg class="ico"><use href="#i-folder"/></svg>Choose folder</button>
+            <button class="btn btn--line" type="button" id="pickFiles"><svg class="ico"><use href="#i-file"/></svg>Files</button>
+            <button class="btn btn--line" type="button" id="pickFolder"><svg class="ico"><use href="#i-folder"/></svg>Folder</button>
           </div>
           <input type="file" id="inFiles" multiple accept=".pdf,.zip,.rar,.7z" hidden>
           <input type="file" id="inFolder" webkitdirectory multiple hidden>
         </div>
         <ul class="files" id="listD" aria-label="Selected drawings"></ul>
         <div class="files__sum" id="sumD" hidden><span class="num"></span><button class="linkbtn" type="button" id="clearD">Clear all</button></div>
-        <p class="help">One PDF per floor. A sheet that covers two floors, like "6TH &amp; 7TH", counts for both.</p>
+        <p class="help">One PDF per floor.</p>
       </div>
 
-      <div class="stack">
-        <div class="card step">
-          <div class="step__head"><span class="step__n">2</span><h2>Old matrix</h2><span class="tag">Optional</span></div>
-          <div class="drop drop--sm" id="dropP">
-            <div class="drop__t">Drop the last matrix Excel (.xlsx)</div>
-            <div class="drop__btns"><button class="btn btn--line" type="button" id="pickPrev"><svg class="ico"><use href="#i-sheet"/></svg>Choose file</button></div>
-            <input type="file" id="inPrev" accept=".xlsx" hidden>
-          </div>
-          <ul class="files" id="listP" aria-label="Old matrix"></ul>
-          <p class="help">Copies over the things the drawings don't show (CCTV, panic buttons, access control, wall plates, racks and switches), room by room. Leave it empty for a new project.</p>
+      <div class="card step">
+        <div class="step__head"><span class="step__n">2</span><h2>Old matrix</h2><span class="tag">Optional</span></div>
+        <div class="drop" id="dropP">
+          <div class="drop__ico"><svg class="ico"><use href="#i-sheet"/></svg></div>
+          <div class="drop__t">Drop the last matrix here</div>
+          <div class="drop__s">Excel file (.xlsx)</div>
+          <div class="drop__btns"><button class="btn btn--line" type="button" id="pickPrev"><svg class="ico"><use href="#i-file"/></svg>File</button></div>
+          <input type="file" id="inPrev" accept=".xlsx" hidden>
         </div>
+        <ul class="files" id="listP" aria-label="Old matrix"></ul>
+        <p class="help">Keeps CCTV, plates, racks and switches. Skip it for a new project.</p>
+      </div>
+    </div>
 
-        <div class="card step">
-          <div class="step__head"><span class="step__n">3</span><h2>Output</h2></div>
-          <div class="field">
-            <label for="outName">File name</label>
-            <div class="suffix"><input class="input" id="outName" value="port_matrix" autocomplete="off" spellcheck="false"><span>.xlsx</span></div>
-          </div>
-          <div style="margin-top:18px"><button class="btn btn--primary btn--lg" type="button" id="run" disabled>Count drawings</button></div>
-          <p class="help" id="runHint">Add at least one drawing to start.</p>
-        </div>
+    <div class="card runbar">
+      <span class="step__n">3</span>
+      <div class="field runbar__name">
+        <label for="outName">Save as</label>
+        <div class="suffix"><input class="input" id="outName" value="port_matrix" autocomplete="off" spellcheck="false"><span>.xlsx</span></div>
+      </div>
+      <div class="runbar__go">
+        <button class="btn btn--primary btn--lg" type="button" id="run" disabled>Count drawings</button>
+        <p class="help" id="runHint">Add a drawing to start.</p>
       </div>
     </div>
   </section>
@@ -517,8 +531,8 @@ function renderSetup() {
      <button class="iconbtn" type="button" id="rmPrev" aria-label="Remove ${esc(previous.name)}">${ico("x")}</button></li>` : "";
   $("#run").disabled = !drawings.length;
   $("#runHint").textContent = drawings.length
-    ? (previous ? "CCTV, wall plates, racks and switches will be copied from the old matrix." : "No old matrix, so CCTV, wall plates and racks will be empty or guessed.")
-    : "Add at least one drawing to start.";
+    ? (previous ? "Ready. CCTV, plates and racks come from the old matrix." : "Ready. New project: CCTV, plates and racks start empty.")
+    : "Add a drawing to start.";
 }
 
 async function filesFromDrop(dt) {
