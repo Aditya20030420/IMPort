@@ -15,7 +15,7 @@ OUT_review.pdf draws every symbol -> room link so the assignment can be checked 
 import collections, difflib, glob, math, os, re, sys
 from copy import copy
 
-import fitz, numpy as np, openpyxl
+import numpy as np, openpyxl, pymupdf as fitz
 from openpyxl.styles import Font
 from scipy.optimize import linear_sum_assignment
 

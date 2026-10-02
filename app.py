@@ -2,8 +2,9 @@
 
     python app.py        (or double-click Tally.bat) -> opens http://127.0.0.1:5005
 """
-import glob, os, shutil, subprocess, sys, tempfile, threading, uuid, webbrowser
+import glob, logging, os, shutil, subprocess, sys, tempfile, threading, uuid, webbrowser
 
+import flask.cli
 from flask import Flask, abort, jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 
@@ -114,4 +115,6 @@ if __name__ == "__main__":
     if "--no-browser" not in sys.argv:
         threading.Timer(1, lambda: webbrowser.open(url)).start()
     print(f"IMPort is running at {url}\nKeep this window open while you use it; close it to stop.")
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request (the page polls every second)
+    flask.cli.show_server_banner = lambda *a, **k: None  # the two lines above say all the user needs
     app.run(host="127.0.0.1", port=PORT, threaded=True)
