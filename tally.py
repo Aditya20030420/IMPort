@@ -433,8 +433,9 @@ def read_drawing(path):
         if c:
             rooms[n]["CO-AX"] = c
             budget -= c
-    flags = [f"The legend lists '{r['desc']}' ({r['qty']}), but the matrix has no column for it, so it wasn't counted."
-             for r in legend if not r["item"]]
+    flags = []
+    unused = [f"The legend lists '{r['desc']}' ({r['qty']}), but the matrix has no column for it, so it wasn't counted."
+              for r in legend if not r["item"]]
     for it in items:
         if it in untagged:
             flags.append(f"{it}: couldn't find this symbol on the drawing (by its label or its shape), so used the legend number ({leg[it]}).")
@@ -447,7 +448,8 @@ def read_drawing(path):
             flags.append(f"{it}: only {placed} of {items[it]} could be matched to a room. Check the room sheet.")
     bedside = sum(rooms[n]["Telephone"] for n in gnames) if gnames else None
     return dict(path=path, keys=keys, title=title, project=project, dwg=dwg, rev=rev, legend=leg, plan=plan,
-                items=items, rooms=rooms, gnames=gnames, bedside=bedside, links=links, anchors=anchors, flags=flags)
+                items=items, rooms=rooms, gnames=gnames, bedside=bedside, links=links, anchors=anchors, flags=flags,
+                unused=unused)
 
 
 # ---------- previous matrix ----------
@@ -562,12 +564,13 @@ def merge_rows(fl, prev_rows, plates):
     dc = {n: {ITEMS[i][1]: v for i, v in c.items() if v} for n, c in fl["rooms"].items()}
     ports = lambda cols: tuple(num(cols.get(c)) for c in "CDEHIJ")
 
-    def plate(cols, why):
+    def plate(cols, guess):
+        """set the wall plates; True when they had to be guessed"""
         if ports(cols) in plates:
             cols["N"], cols["O"] = plates[ports(cols)]
-            return ""
+            return False
         cols["N"], cols["O"] = estimate_plates(cols)
-        return why
+        return guess
 
     match = collections.defaultdict(list)
     for n in dc:
@@ -577,24 +580,50 @@ def merge_rows(fl, prev_rows, plates):
     rows = []
     for k, (pn, pc) in enumerate(prev_rows):
         cols = {c: v for c, v in pc.items() if c not in DCOLS}
-        note = ""
+        note = []
         if k in match:
             for n in match[k]:
                 for c, v in dc[n].items():
                     cols[c] = cols.get(c, 0) + v
             if match[k] != [pn]:
-                note = "Called " + " + ".join(f"'{n}'" for n in match[k]) + " on the drawing."
-            if ports(cols) != ports(pc):
-                note = " ".join(filter(None, [note, plate(cols, "Outlets changed, so the wall plates are a guess. Please check.")]))
+                note.append(("renamed", "Called " + " + ".join(f"'{n}'" for n in match[k]) + " on the drawing.",
+                             f"{pn} = " + " + ".join(match[k])))
+            if ports(cols) != ports(pc) and plate(cols, True):
+                note.append(("plates", "Outlets changed, so the wall plates are a guess. Please check.", pn))
         elif any(pc.get(c) for c in DCOLS):
-            note = "No outlets found for this room on the drawing, so its counts were cleared. Check the review PDF."
+            note.append(("cleared", "No outlets found for this room on the drawing, so its counts were cleared. Check the review PDF.", pn))
         rows.append([pn, cols, note])
     taken = {n for v in match.values() for n in v}
     new = [n for n in sorted(dc, key=lambda n: (n in fl["gnames"], n)) if n not in taken]
     for n in new:
         cols = dict(dc[n])
-        rows.append([n, cols, " ".join(filter(None, ["New room (not in the current matrix)." if prev_rows else "", plate(cols, "Wall plates are a guess. Please check.")]))])
+        note = [("new", "New room (not in the current matrix).", n)] if prev_rows else []
+        if plate(cols, True):
+            note.append(("plates", "Wall plates are a guess. Please check.", n))
+        rows.append([n, cols, note])
     return rows
+
+
+def room_review(floor, rows, review):
+    """One check-list line per floor for each kind of room note; each room keeps its own note on the Floors tab."""
+    by = collections.defaultdict(list)
+    for _, _, note in rows:
+        for kind, _, label in note:
+            by[kind].append(label)
+    rooms = lambda v: f"{len(v)} room{'s' if len(v) > 1 else ''}"
+    if by["cleared"]:
+        # a cleared room next to a new one with a close name is usually the same room renamed on the drawing
+        alike = [f"{a} -> {b}" for a in by["cleared"] for r, b in [max(((difflib.SequenceMatcher(None, norm(a), norm(b)).ratio(), b)
+                 for b in by["new"]), default=(0, ""))] if r >= 0.75]
+        review.append([floor, "Room", rooms(by["cleared"]), "", "", "", "",
+                       "Had outlets in the current matrix, but none were found on the drawing, so their counts were cleared: "
+                       + ", ".join(by["cleared"]) + "." + (f" Maybe renamed: {', '.join(alike)}." if alike else "")
+                       + " Check the review PDF."])
+    for kind, typ, text in (("new", "New", "Added as new rows"),
+                            ("plates", "Plates", "Outlets changed, so the wall plates were guessed"),
+                            ("renamed", "Names", "Matched to a slightly different name on the drawing")):
+        if by[kind]:
+            review.append([floor, typ, rooms(by[kind]), "", "", "", "", f"{text}: " + ", ".join(by[kind]) + "."])
 
 
 def style_row(ws, r, styles, height):
@@ -691,7 +720,7 @@ def build(drawings, prev, out):
         if fl:
             rows = merge_rows(fl, pf["rows"] if pf else [], plates)
         else:
-            rows = [[n, dict(c), ""] for n, c in (pf["rows"] if pf else [])]
+            rows = [[n, dict(c), []] for n, c in (pf["rows"] if pf else [])]
             review.append([floor_name(k), "Carried", "", "", "", "", "", "No drawing for this floor. Copied as it was from the current matrix."])
         for i, (n, cols, note) in enumerate(rows):
             r = 6 + i
@@ -701,15 +730,15 @@ def build(drawings, prev, out):
             for c, v in cols.items():
                 if num(v):
                     sh[f"{c}{r}"] = v
-            if note:
-                review.append([floor_name(k), "Room", n, "", "", "", "", note])
         t = 6 + len(rows)
         style_row(sh, t, fst[7], fh[7])
         sh.cell(t, 2, "TOTAL")
         for c in "CDEFGHIJKLMNO":
             sh[f"{c}{t}"] = f"=SUM({c}6:{c}{t - 1})" if rows else 0
         sums[k] = {c: sum(num(cols.get(c)) for _, cols, _ in rows) for c in "CDEFGHIJKLMNO"}
-        rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note=note) for n, cols, note in rows]
+        room_review(floor_name(k), rows, review)
+        rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note=" ".join(t for _, t, _ in note))
+                                    for n, cols, note in rows]
 
     # consolidated
     cst = {r: [copy(c._style) for c in cons[r]] for r in (4, 5, 6, 7)}
@@ -741,6 +770,8 @@ def build(drawings, prev, out):
     for d in drawings:
         for f in d["flags"]:
             review.append([" & ".join(floor_name(k) for k in d["keys"]), "Drawing", "", "", "", "", "", f])
+        for f in d["unused"]:
+            review.append([" & ".join(floor_name(k) for k in d["keys"]), "Unused", "", "", "", "", "", f])
 
     # IDF groups: floors that shared one rack in the previous matrix stay together
     groups, i = [], 0
@@ -910,10 +941,10 @@ def update(drawings, prev_path, out):
             for std, c in pf["colidx"].items():
                 if std in DCOLS or std in "NO":
                     ws.cell(r, c).value = cols.get(std) or None
-            if note:
-                review.append([floor_name(k), "Room", n, "", "", "", "", note])
         sums[k] = {c: sum(num(cols.get(c)) for _, cols, _ in rows) for c in "CDEFGHIJKLMNO"}
-        rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note=note) for n, cols, note in rows]
+        room_review(floor_name(k), rows, review)
+        rooms_out[floor_name(k)] = [dict(name=n, cols={c: v for c, v in cols.items() if num(v)}, note=" ".join(t for _, t, _ in note))
+                                    for n, cols, note in rows]
 
     cons = wb["Consolidated Details"]
     rowof = {k: c["row"] for k, c in prev["cons"].items()}
@@ -954,6 +985,8 @@ def update(drawings, prev_path, out):
     for d in drawings:
         for f in d["flags"]:
             review.append([" & ".join(floor_name(k) for k in d["keys"]), "Drawing", "", "", "", "", "", f])
+        for f in d["unused"]:
+            review.append([" & ".join(floor_name(k) for k in d["keys"]), "Unused", "", "", "", "", "", f])
     idfs = 0
     for ks, sz in prev["groups"]:
         if sz and all(k in rowof for k in ks):
@@ -1000,7 +1033,8 @@ def write_review(drawings, review, path):
     for d in drawings:
         rs.append([os.path.basename(d["path"]), d["title"], d["dwg"], d["rev"], ", ".join(floor_name(k) for k in d["keys"])])
     rs.append([])
-    plain = {"Type": "Type", "Count": "Count", "Room": "Room", "Drawing": "Drawing", "Sizing": "Equipment", "Carried": "Carried over"}
+    plain = {"Type": "Type", "Count": "Count", "Room": "Room", "Drawing": "Drawing", "Sizing": "Equipment", "Carried": "Carried over",
+             "New": "New rooms", "Plates": "Wall plates", "Names": "Names", "Unused": "Not in matrix"}
     rs.append(["Floor", "Type", "Room or item", "On legend", "On drawing", "Current matrix", "New matrix", "What to check"])
     for row in review[1:]:
         rs.append([row[0], plain[row[1]]] + row[2:])
@@ -1052,6 +1086,7 @@ def run(pdfdir, out, previous=None, progress=None):
         raise SystemExit("None of the drawings could be read: " + "; ".join(errors) if errors else "No PDF drawings were found.")
     for d in drawings:
         d["flags"] = [f"{os.path.basename(d['path'])}: {f}" for f in d["flags"]]
+        d["unused"] = [f"{os.path.basename(d['path'])}: {f}" for f in d["unused"]]
     drawings[0]["flags"] += [f"{e} (this drawing was skipped)" for e in errors]
     say(len(paths), total, "Writing the Excel")
     review, floors, rooms = update(drawings, previous, out) if previous else build(drawings, None, out)

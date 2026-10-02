@@ -162,7 +162,7 @@ tfoot td{font-weight:700;color:var(--ink);background:#fafbfd;border-top:1px soli
 .b-Room{background:var(--info-bg);color:var(--info)}
 .b-Drawing{background:var(--warn-bg);color:var(--warn)}
 .b-Sizing{background:var(--bad-bg);color:var(--bad)}
-.b-Carried{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.b-Carried,.b-New,.b-Plates,.b-Names,.b-Unused{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
 .src{display:block;font-size:12px;color:var(--muted);margin-top:2px;word-break:break-all}
 .delta{white-space:nowrap;font-variant-numeric:tabular-nums}
 .empty{padding:36px;text-align:center;color:var(--muted)}
@@ -202,7 +202,7 @@ tr.group:hover td{background:var(--bg)}
 tr.sev-Sizing td:first-child{box-shadow:inset 3px 0 var(--bad)}
 tr.sev-Drawing td:first-child{box-shadow:inset 3px 0 var(--orange)}
 tr.sev-Room td:first-child{box-shadow:inset 3px 0 var(--blue)}
-tr.sev-Carried td:first-child{box-shadow:inset 3px 0 var(--line-2)}
+tr.sev-Carried td:first-child,tr.sev-New td:first-child,tr.sev-Plates td:first-child,tr.sev-Names td:first-child,tr.sev-Unused td:first-child{box-shadow:inset 3px 0 var(--line-2)}
 /* IMPCE Track look (same palette, surfaces and controls as impce-track) */
 body{background:radial-gradient(rgba(15,23,42,.045) 1px,transparent 1px),
   radial-gradient(1200px 620px at 100% -8%,rgba(245,158,11,.13),transparent 60%),
@@ -475,7 +475,7 @@ td.chg{background:rgba(245,158,11,.07)}
       <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-layers"/></svg></span><span><span class="stat__k">Floors</span><span class="stat__v" id="sFloors"></span><span class="stat__s" id="sFloorsS"></span></span></button>
       <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-plug"/></svg></span><span><span class="stat__k">Outlets</span><span class="stat__v" id="sOutlets"></span><span class="stat__s">across all floors</span></span></button>
       <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><span><span class="stat__k">Changed</span><span class="stat__v" id="sChanged"></span><span class="stat__s">vs the current matrix</span></span></button>
-      <button class="card stat" type="button" data-go="t-review" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><span><span class="stat__k">To check</span><span class="stat__v" id="sReview"></span><span class="stat__s">see the list</span></span></button>
+      <button class="card stat" type="button" data-go="t-review" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><span><span class="stat__k">To check</span><span class="stat__v" id="sReview"></span><span class="stat__s" id="sReviewS">see the list</span></span></button>
     </div>
 
     <div class="card">
@@ -528,9 +528,12 @@ const ico = n => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg
 const DWG = /\.(pdf|zip|rar|7z)$/i, XLSX = /\.xlsx$/i;
 const ITEMS = [["Data","Data"],["Telephone","Telephone"],["In-Room WiFi","In-room Wi-Fi"],["Indoor WiFi","Indoor Wi-Fi"],
                ["Outdoor WiFi","Outdoor Wi-Fi"],["IPTV","IPTV"],["CO-AX","Co-ax"],["Digital Signage","Signage"]];
-const TYPES = [["all","All"],["Sizing","Equipment"],["Drawing","Drawing"],["Room","Rooms"],["Carried","Copied over"]];
-const LABEL = {Sizing: "Equipment", Drawing: "Drawing", Room: "Room", Carried: "Copied over"};
-const RANK = {Sizing: 0, Drawing: 1, Room: 2, Carried: 3};
+const TYPES = [["look","Needs a look"],["all","All"],["Sizing","Equipment"],["Drawing","Drawing"],["Room","Rooms"],["New","New rooms"],
+  ["Plates","Wall plates"],["Carried","Copied over"],["Names","Names"],["Unused","Not in matrix"]];
+const LOOK = new Set(["Sizing", "Drawing", "Room"]);  // the rest is good to know, not a problem
+const LABEL = {Sizing: "Equipment", Drawing: "Drawing", Room: "Rooms", New: "New rooms", Plates: "Wall plates", Carried: "Copied over",
+  Names: "Names", Unused: "Not in matrix"};
+const RANK = {Sizing: 0, Drawing: 1, Room: 2, New: 3, Plates: 4, Carried: 5, Names: 6, Unused: 7};
 
 let drawings = [], previous = null, nameTouched = false, res = null, job = null;
 
@@ -662,7 +665,7 @@ function showResults(r) {
   const rows = r.review.slice(1).map(x => ({floor: x[0], type: x[1], what: x[2], legend: x[3], plan: x[4], prev: x[5], now: x[6], note: x[7] || ""}));
   res.rows = rows;
   const counts = rows.filter(x => x.type === "Count");
-  const issues = rows.filter(x => x.type !== "Count");
+  const issues = rows.filter(x => LOOK.has(x.type)), info = rows.filter(x => x.type !== "Count" && !LOOK.has(x.type));
   const changes = counts.filter(x => x.note);
   $("#res-h").textContent = r.project || "Port matrix";
   $("#resSub").textContent = `${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"} counted into ${r.floors.length} floors`;
@@ -673,6 +676,7 @@ function showResults(r) {
   $("#sOutlets").textContent = counts.reduce((s, x) => s + (+x.now || 0), 0).toLocaleString();
   $("#sChanged").textContent = changes.length;
   $("#sReview").textContent = issues.length;
+  $("#sReviewS").textContent = info.length ? `+ ${info.length} good to know` : "see the list";
   $("#sReviewCard").classList.toggle("stat--warn", issues.length > 0);
   $("#reviewPill").textContent = issues.length;
   const sk = $("#skipped"); sk.hidden = !r.skipped.length;
@@ -726,12 +730,12 @@ $("#floorsT").onclick = e => {
 };
 
 const reviewRows = () => res.rows.filter(x => x.type !== "Count");  // count changes show as "was" in the Floors table
-let fType = "all";
+let fType = "look";
 function renderFilters(rows) {
   const all = reviewRows();
   $("#chips").innerHTML = TYPES.map(([k, l]) => {
-    const n = k === "all" ? all.length : all.filter(x => x.type === k).length;
-    return n || k === "all" ? `<button class="chip" type="button" data-t="${k}" aria-pressed="${k === fType}">${l} <span class="num">${n}</span></button>` : "";
+    const n = k === "all" ? all.length : k === "look" ? all.filter(x => LOOK.has(x.type)).length : all.filter(x => x.type === k).length;
+    return n || k === "all" || k === "look" ? `<button class="chip" type="button" data-t="${k}" aria-pressed="${k === fType}">${l} <span class="num">${n}</span></button>` : "";
   }).join("");
   const floors = [...new Set(all.map(x => x.floor))];
   floors.sort((a, b) => res.floors.indexOf(a.split(" & ")[0]) - res.floors.indexOf(b.split(" & ")[0]));
@@ -740,7 +744,7 @@ function renderFilters(rows) {
 function renderReview() {
   const fl = $("#fFloor").value, q = $("#fText").value.trim().toLowerCase();
   const order = f => { const i = res.floors.indexOf(f.split(" & ")[0]); return i < 0 ? 999 : i; };
-  const list = reviewRows().filter(x => (fType === "all" || x.type === fType) && (!fl || x.floor === fl) &&
+  const list = reviewRows().filter(x => (fType === "all" || x.type === fType || (fType === "look" && LOOK.has(x.type))) && (!fl || x.floor === fl) &&
     (!q || `${x.floor} ${x.what} ${x.note}`.toLowerCase().includes(q)))
     .sort((a, b) => order(a.floor) - order(b.floor) || RANK[a.type] - RANK[b.type]);
   let last = null;

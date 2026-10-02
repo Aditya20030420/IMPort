@@ -19,6 +19,15 @@ assert tally.score("DIR. OF FINANCE", "DIRECTOR OF FINANCE") >= 0.88
 assert tally.score("STAFF ENTRY", "STAFF PANTRY") < 0.88
 assert tally.score("SERVICE COUNTER 01", "SERVICE COUNTER 02") == 0
 
+# room notes become one check-list line per floor and kind, with a hint when a cleared room looks renamed
+review = []
+tally.room_review("THIRD FLOOR", [["FRONY DESK 01", {}, [("cleared", "", "FRONY DESK 01")]],
+                                  ["BAR", {}, [("cleared", "", "BAR")]],
+                                  ["FRONT DESK", {}, [("new", "", "FRONT DESK"), ("plates", "", "FRONT DESK")]],
+                                  ["TRANING ROOM", {}, [("renamed", "", "TRANING ROOM = TRAINING ROOM")]]], review)
+assert [r[1] for r in review] == ["Room", "New", "Plates", "Names"] and review[0][2] == "2 rooms", review
+assert "Maybe renamed: FRONY DESK 01 -> FRONT DESK." in review[0][7] and "BAR ->" not in review[0][7], review[0][7]
+
 # shape matching: a scaled, turned copy is found even with its shading cut into different pieces;
 # the same outlines without the shading, or a lone circle, are not
 red, blue = ((1.0, 0.0, 0.0), None), ((0.0, 0.0, 1.0), (0.0, 0.0, 1.0))
