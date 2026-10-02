@@ -1,6 +1,15 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "tally", "runtimeExecutable": "python", "runtimeArgs": ["app.py", "--no-browser"], "port": 5005 }
+    {
+      "name": "tally",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "app.py",
+        "--no-browser"
+      ],
+      "port": 5005,
+      "autoPort": true
+    }
   ]
 }

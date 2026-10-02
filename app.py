@@ -11,7 +11,7 @@ from werkzeug.utils import secure_filename
 import tally
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PORT = 5005
+PORT = int(os.environ.get("PORT", 5005))  # the exe uses 5005; the dev preview may assign another
 TAR = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe")  # Windows 10+ bsdtar: zip, rar, 7z
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
