@@ -114,7 +114,7 @@ if __name__ == "__main__":
     purge()
     if "--no-browser" not in sys.argv:
         threading.Timer(1, lambda: webbrowser.open(url)).start()
-    print(f"IMPort is running at {url}\nKeep this window open while you use it; close it to stop.")
+    print(f"IMPort is running at {url}\nKeep this window open while you use it; close it to stop.", flush=True)
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request (the page polls every second)
     flask.cli.show_server_banner = lambda *a, **k: None  # the two lines above say all the user needs
     app.run(host="127.0.0.1", port=PORT, threaded=True)
