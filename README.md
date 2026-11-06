@@ -8,7 +8,7 @@ Everything runs on your own PC. Drawings never leave the machine.
 
 ## Using it
 
-1. Download `IMPort.exe` from the [latest release](https://github.com/Aditya20030420/IMPort/releases/latest) and double-click it. It opens in your browser at <http://127.0.0.1:5005>.
+1. Download `IMPort.exe` from the [latest release](https://github.com/Aditya20030420/IMPort-releases/releases/latest) and double-click it. It opens in your browser at <http://127.0.0.1:5005>.
 2. Add the drawings: PDFs, a folder, or a `.zip` / `.rar`. Use one PDF per floor.
 3. Add the current matrix (optional): the Excel you want updated. CCTV, wall plates, racks and switches are kept from it. Leave it out for a new project.
 4. Click **Count drawings**, then download:
@@ -17,6 +17,20 @@ Everything runs on your own PC. Drawings never leave the machine.
    - **Review PDF** (`*_review.pdf`): each outlet linked to its room
 
 Keep the black window open while you use the app, and close it to stop. Windows may warn about an "unknown publisher" because the exe isn't code-signed: click **More info → Run anyway**.
+
+### Updates
+
+IMPort checks for a newer version when it starts, and every 6 hours while it is open. When there is one, a bar appears at the top of the page: click **Update now**. It downloads the new `IMPort.exe`, checks it against the checksum GitHub recorded for the release, replaces itself and restarts. Nothing else is sent: only the version number is asked for. If the PC is offline it simply carries on.
+
+### Publishing a new version
+
+The code repo is private, so releases go in a separate **public** repo, `Aditya20030420/IMPort-releases`, that holds only the exe.
+
+1. Change `VERSION` in `updater.py` (for example `"1.5"`), commit and push.
+2. `python build_exe.py`
+3. In `IMPort-releases`: **Releases → Draft a new release**. The tag must be `v` plus the version (`v1.5`). Attach `dist\IMPort.exe` and publish.
+
+Running copies pick it up on their next check.
 
 ## How it counts
 
@@ -73,5 +87,5 @@ These are rule checks, plus checks that the local server rejects cross-site requ
 
 - The server listens only on `127.0.0.1`, so nobody else on the network can reach it.
 - It accepts requests only from its own page.
-- It loads nothing from the internet.
+- The only thing it asks the internet for is the newest version number (and the new exe when you click **Update now**). Drawings and matrices never leave the PC, and the page itself loads nothing from outside.
 - Uploaded files are copied to a temp folder and processed there. The originals are never changed. Copies from earlier runs are deleted when the app starts and whenever a new count begins.

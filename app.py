@@ -9,6 +9,7 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 import tally
+import updater
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("PORT", 5005))  # the exe uses 5005; the dev preview may assign another
@@ -105,6 +106,18 @@ def file(job, name):
     return send_from_directory(j["root"], name, as_attachment=request.args.get("download") == "1")
 
 
+@app.get("/api/update")
+def update_state():
+    s = updater.STATE
+    return jsonify(current=updater.VERSION, latest=s["version"], available=s["available"], error=s["error"])
+
+
+@app.post("/api/update/apply")
+def update_apply():
+    err = updater.apply()
+    return (jsonify(error=err), 500) if err else jsonify(ok=True)
+
+
 if __name__ == "__main__":
     import socket
     url = f"http://127.0.0.1:{PORT}"
@@ -112,6 +125,8 @@ if __name__ == "__main__":
         webbrowser.open(url)
         sys.exit()
     purge()
+    if getattr(sys, "frozen", False) or os.environ.get("IMPORT_UPDATE_API"):  # not on every dev run
+        updater.start_background()
     if "--no-browser" not in sys.argv:
         threading.Timer(1, lambda: webbrowser.open(url)).start()
     print(f"IMPort is running at {url}\nKeep this window open while you use it; close it to stop.", flush=True)

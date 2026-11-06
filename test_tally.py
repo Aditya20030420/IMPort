@@ -85,6 +85,64 @@ old = tempfile.mkdtemp(prefix="tally_")
 app.purge()
 assert not os.path.exists(old)
 
+# self-update: version order, the checksum rule, and the swap script
+import http.server, json, subprocess, threading, time
+import updater
+assert updater.parse("v1.10") > updater.parse("1.9") and updater.parse("junk") is None
+REL = {}
+NEW_EXE = b"echo new> ran.txt\r\nexit\r\n"  # stands in for the downloaded IMPort.exe
+class Fake(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers()
+        self.wfile.write(NEW_EXE if self.path == "/asset" else json.dumps(REL).encode())
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+updater.API = f"http://127.0.0.1:{srv.server_port}/"
+asset = lambda digest=None: {"name": "IMPort.exe", "browser_download_url": "http://x/IMPort.exe", **({"digest": digest} if digest else {})}
+REL = {"tag_name": "v99.0", "assets": [asset("sha256:ab")]}
+updater.check(); assert updater.STATE["available"] and updater.STATE["version"] == "99.0", updater.STATE
+REL = {"tag_name": "v99.0", "assets": [asset()]}                   # no checksum: not offered, user told why
+updater.check(); assert not updater.STATE["available"] and updater.STATE["error"], updater.STATE
+REL = {"tag_name": "v" + updater.VERSION, "assets": [asset("sha256:ab")]}  # already current
+updater.check(); assert not updater.STATE["available"]
+REL = {"tag_name": "v99.0", "assets": []}                          # release without the exe
+updater.check(); assert not updater.STATE["available"]
+updater.STATE.update(available=True, url="http://x", sha256="ab")
+assert "only apply to IMPort.exe" in updater.apply()               # from source it never swaps anything
+# the whole path as the frozen exe runs it: download, checksum, swap, relaunch (a .bat stands in for the exe)
+import hashlib, sys
+d = tempfile.mkdtemp(prefix="upd_")
+exe = os.path.join(d, "app.bat")
+open(exe, "w").write("echo old")
+NEW_EXE = f'echo new> "{d}\\ran.txt"\r\nexit\r\n'.encode()  # absolute path: the relaunched copy starts in another folder
+real_exe = sys.executable
+sys.frozen, sys.executable = True, exe
+try:
+    updater.STATE.update(available=True, url=updater.API + "asset", sha256="0" * 64)
+    assert "checksum" in updater.apply(exit_fn=lambda: None) and open(exe).read() == "echo old"  # wrong hash: refused, nothing swapped
+    assert not os.path.exists(exe + ".new")
+    updater.STATE["sha256"] = hashlib.sha256(NEW_EXE).hexdigest()
+    assert updater.apply(exit_fn=lambda: None) is None
+    for _ in range(50):
+        if os.path.exists(os.path.join(d, "ran.txt")): break
+        time.sleep(.2)
+    assert open(exe, "rb").read() == NEW_EXE and os.path.exists(os.path.join(d, "ran.txt")), "update did not install and relaunch"
+finally:
+    del sys.frozen
+    sys.executable = real_exe
+srv.shutdown()
+d = tempfile.mkdtemp(prefix="upd_")
+exe, new = os.path.join(d, "app.bat"), os.path.join(d, "app.bat.new")
+open(exe, "w").write("echo old"); open(new, "w").write(f'echo new> "{d}\\ran.txt"\nexit\n')  # "exit": start opens .bat files in a cmd /K window
+subprocess.run(["cmd", "/c", updater._swap_script(exe, new)], timeout=60)
+for _ in range(50):
+    if os.path.exists(os.path.join(d, "ran.txt")): break
+    time.sleep(.2)
+assert open(exe).read().startswith("echo new") and not os.path.exists(new), "swap failed"
+assert os.path.exists(os.path.join(d, "ran.txt")), "new version was not relaunched"
+print("updater ok")
+
 d, p = os.environ.get("TALLY_DRAWINGS"), os.environ.get("TALLY_PREVIOUS")
 if d and p:
     out = os.path.join(tempfile.mkdtemp(), "m.xlsx")
