@@ -3,3 +3,4 @@ openpyxl
 numpy
 scipy
 flask
+pywebview>=5

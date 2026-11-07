@@ -1,15 +1,17 @@
-"""Self-update for IMPort.exe, from the public releases repo.
+"""Self-update for IMPort, from the public releases repo.
 
-The code repo is private, so releases live in a separate public one that holds only IMPort.exe.
+The code repo is private, so releases live in a separate public one. Each release holds two files:
+IMPort-Setup.exe (the installer) and IMPort.exe (the single-file copy).
 Only the version check goes out over the internet; no drawing or matrix ever leaves the PC.
 The download must match the SHA-256 GitHub records for the release file, or it is refused.
 """
 import hashlib, json, os, re, subprocess, sys, tempfile, threading, time, urllib.request
 
-VERSION = "1.4"
+VERSION = "1.5"
 REPO = "Aditya20030420/IMPort-releases"
-ASSET = "IMPort.exe"
+SETUP, PORTABLE = "IMPort-Setup.exe", "IMPort.exe"
 CHECK_EVERY = 6 * 3600  # seconds; the app is often left open all day
+SETUP_TMP = os.path.join(tempfile.gettempdir(), "IMPort-Setup-update.exe")
 
 # Tests may point these at a local server; a frozen exe never honours that.
 API = "https://api.github.com/repos/%s/releases/latest" % REPO
@@ -18,6 +20,11 @@ if not getattr(sys, "frozen", False):
 
 STATE = {"available": False, "version": None, "url": None, "sha256": None, "error": None, "busy": False}
 _lock = threading.Lock()
+
+
+def installed():
+    """True for a copy put in place by the installer (it leaves an uninstaller next to the program)."""
+    return os.path.exists(os.path.join(os.path.dirname(sys.executable), "unins000.exe"))
 
 
 def parse(tag):
@@ -37,12 +44,13 @@ def check():
         with _get(API) as r:
             rel = json.load(r)
         new, cur = parse(rel.get("tag_name")), parse(VERSION)
-        asset = next((a for a in rel.get("assets", []) if a.get("name") == ASSET), None)
+        want = SETUP if installed() else PORTABLE  # an installed copy updates through the installer
+        asset = next((a for a in rel.get("assets", []) if a.get("name") == want), None)
         digest = (asset or {}).get("digest") or ""
         with _lock:
             STATE.update(error=None, version=rel.get("tag_name", "").lstrip("v"))
             newer = bool(new and cur and new > cur and asset)
-            # Without a published checksum we can't verify the file, so don't offer a blind swap.
+            # Without a published checksum we can't verify the file, so don't offer a blind install.
             STATE.update(available=newer and digest.startswith("sha256:"),
                          url=asset and asset.get("browser_download_url"),
                          sha256=digest[7:] if digest.startswith("sha256:") else None)
@@ -61,12 +69,16 @@ def start_background():
     threading.Thread(target=loop, daemon=True).start()
 
 
-def _swap_script(exe, new):
-    """A batch file that waits for this process to exit, swaps the files, and relaunches."""
+def _script(body):
     bat = os.path.join(tempfile.gettempdir(), "import_update.bat")
     with open(bat, "w", encoding="utf-8") as f:
-        f.write(f'''@echo off
-set n=0
+        f.write("@echo off\n" + body + '(goto) 2>nul & del "%~f0"\n')
+    return bat
+
+
+def _swap_script(exe, new):
+    """A batch file that waits for this process to exit, swaps the files, and relaunches."""
+    return _script(f'''set n=0
 :retry
 ping 127.0.0.1 -n 2 >nul
 move /y "{new}" "{exe}" >nul 2>&1
@@ -76,9 +88,16 @@ if errorlevel 1 (
   exit /b 1
 )
 start "" "{exe}"
-(goto) 2>nul & del "%~f0"
 ''')
-    return bat
+
+
+def _setup_script(setup, exe):
+    """A batch file that runs the downloaded installer quietly, waits for it, and starts IMPort again."""
+    return _script(f'''ping 127.0.0.1 -n 3 >nul
+start /wait "" "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
+start "" "{exe}"
+del "{setup}"
+''')
 
 
 def apply(exit_fn=lambda: os._exit(0)):
@@ -92,9 +111,10 @@ def apply(exit_fn=lambda: os._exit(0)):
         url, want = STATE["url"], STATE["sha256"]
     try:
         if not getattr(sys, "frozen", False):
-            return "Updates only apply to IMPort.exe, not when running from source."
+            return "Updates only apply to the installed IMPort, not when running from source."
         exe = sys.executable
-        new = exe + ".new"
+        via_setup = installed()
+        new = SETUP_TMP if via_setup else exe + ".new"
         h = hashlib.sha256()
         with _get(url) as r, open(new, "wb") as out:
             while chunk := r.read(1 << 20):
@@ -103,8 +123,8 @@ def apply(exit_fn=lambda: os._exit(0)):
         if h.hexdigest().lower() != want.lower():
             os.remove(new)
             return "The download didn't match its checksum, so it was discarded."
-        subprocess.Popen(["cmd", "/c", _swap_script(exe, new)], creationflags=0x08000000 | 0x00000008,  # no window, detached
-                         close_fds=True)
+        bat = _setup_script(new, exe) if via_setup else _swap_script(exe, new)
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, close_fds=True)  # no window
         threading.Timer(0.5, exit_fn).start()  # let the HTTP reply go out first
         return None
     except OSError as e:

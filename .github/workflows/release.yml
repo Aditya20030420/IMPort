@@ -1,0 +1,58 @@
+name: Release IMPort
+
+# Every push to main that changes the program builds it and publishes a new version to the public
+# IMPort-releases repo. Running copies of IMPort pick it up from there and offer "Update now".
+# Needs a repository secret RELEASES_TOKEN: a fine-grained personal access token limited to the
+# IMPort-releases repo with "Contents: Read and write".
+#
+# OFF for now: it only runs when started by hand (Actions > Release IMPort > Run workflow).
+# Once RELEASES_TOKEN is set, uncomment the push trigger to publish on every push to main.
+on:
+  # push:
+  #   branches: [main]
+  #   paths: [app.py, tally.py, updater.py, ui.html, template.xlsx, requirements.txt, build_exe.py, 'fonts/**', 'brand/**', 'installer/**']
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      # VERSION in updater.py is "major.minor"; each release gets the run number as its patch part
+      # (1.5.12, 1.5.13, ...), so every push is a newer version than the one before.
+      - name: Stamp the version
+        shell: bash
+        run: |
+          base=$(grep -oP '^VERSION = "\K[0-9]+\.[0-9]+' updater.py)
+          ver="$base.${{ github.run_number }}"
+          sed -i "s/^VERSION = .*/VERSION = \"$ver\"/" updater.py
+          echo "VER=$ver" >> "$GITHUB_ENV"
+
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: choco install innosetup -y --no-progress
+      - run: python test_tally.py
+      - run: python build_exe.py
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          gh release create "v$VER" dist/IMPort-Setup.exe dist/IMPort.exe \
+            --repo Aditya20030420/IMPort-releases \
+            --title "IMPort $VER" \
+            --notes "${COMMIT_MSG:-Manual release}"

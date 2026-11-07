@@ -85,16 +85,32 @@ old = tempfile.mkdtemp(prefix="tally_")
 app.purge()
 assert not os.path.exists(old)
 
+# "open in your PDF app": only the job's own pdf/xlsx files, and only for IMPort's own page
+root = tempfile.mkdtemp(prefix="tally_")
+open(os.path.join(root, "r.pdf"), "wb").write(b"%PDF")
+app.JOBS["j1"] = dict(root=root, step=0, total=1, message="", result=None, error=None)
+opened = []
+real_startfile, os.startfile = os.startfile, opened.append
+okh = {**host, "headers": {"Origin": f"http://127.0.0.1:{app.PORT}"}}
+assert c.post("/api/open/j1/r.pdf", **okh).status_code == 200 and opened == [os.path.join(root, "r.pdf")]
+assert c.post("/api/open/j1/missing.pdf", **okh).status_code == 404
+assert c.post("/api/open/j1/r.exe", **okh).status_code == 404           # only pdf / xlsx
+assert c.post("/api/open/nojob/r.pdf", **okh).status_code == 404
+assert c.post("/api/open/j1/r.pdf", headers={"Origin": "https://evil.example"}, **host).status_code == 403
+os.startfile = real_startfile
+app.purge()
+
 # self-update: version order, the checksum rule, and the swap script
 import http.server, json, subprocess, threading, time
 import updater
 assert updater.parse("v1.10") > updater.parse("1.9") and updater.parse("junk") is None
 REL = {}
 NEW_EXE = b"echo new> ran.txt\r\nexit\r\n"  # stands in for the downloaded IMPort.exe
+NEW_SETUP = b""                              # ...and for the downloaded installer (set per test)
 class Fake(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers()
-        self.wfile.write(NEW_EXE if self.path == "/asset" else json.dumps(REL).encode())
+        self.wfile.write({"/asset": NEW_EXE, "/setup": NEW_SETUP}.get(self.path) or json.dumps(REL).encode())
     def log_message(self, *a): pass
 srv = http.server.HTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -108,8 +124,17 @@ REL = {"tag_name": "v" + updater.VERSION, "assets": [asset("sha256:ab")]}  # alr
 updater.check(); assert not updater.STATE["available"]
 REL = {"tag_name": "v99.0", "assets": []}                          # release without the exe
 updater.check(); assert not updater.STATE["available"]
+# an installed copy asks for the installer, a loose exe for the single file
+two = {"tag_name": "v99.0", "assets": [asset("sha256:ab"), {"name": "IMPort-Setup.exe", "browser_download_url": "http://x/Setup", "digest": "sha256:cd"}]}
+REL = two
+real_installed = updater.installed
+updater.installed = lambda: True
+updater.check(); assert updater.STATE["url"] == "http://x/Setup" and updater.STATE["sha256"] == "cd", updater.STATE
+updater.installed = lambda: False
+updater.check(); assert updater.STATE["url"] == "http://x/IMPort.exe" and updater.STATE["sha256"] == "ab", updater.STATE
+updater.installed = real_installed
 updater.STATE.update(available=True, url="http://x", sha256="ab")
-assert "only apply to IMPort.exe" in updater.apply()               # from source it never swaps anything
+assert "only apply to the installed IMPort" in updater.apply()     # from source it never installs anything
 # the whole path as the frozen exe runs it: download, checksum, swap, relaunch (a .bat stands in for the exe)
 import hashlib, sys
 d = tempfile.mkdtemp(prefix="upd_")
@@ -128,6 +153,21 @@ try:
         if os.path.exists(os.path.join(d, "ran.txt")): break
         time.sleep(.2)
     assert open(exe, "rb").read() == NEW_EXE and os.path.exists(os.path.join(d, "ran.txt")), "update did not install and relaunch"
+    # an installed copy: the update runs the downloaded installer, waits for it, then starts IMPort again
+    d2 = tempfile.mkdtemp(prefix="upd_")
+    exe2 = os.path.join(d2, "app.bat")
+    open(os.path.join(d2, "unins000.exe"), "w").close()               # the uninstaller marks an installed copy
+    open(exe2, "w").write(f'echo up> "{d2}\\relaunched.txt"\r\nexit\r\n')
+    NEW_SETUP = f'echo setup> "{d2}\\setup_ran.txt"\r\nexit\r\n'.encode()
+    sys.executable = exe2
+    updater.SETUP_TMP = os.path.join(d2, "setup.bat")                 # a .bat stands in for IMPort-Setup.exe
+    updater.STATE.update(available=True, url=updater.API + "setup", sha256=hashlib.sha256(NEW_SETUP).hexdigest())
+    assert updater.apply(exit_fn=lambda: None) is None
+    for _ in range(60):
+        if os.path.exists(os.path.join(d2, "relaunched.txt")): break
+        time.sleep(.2)
+    assert os.path.exists(os.path.join(d2, "setup_ran.txt")), "the installer was not run"
+    assert os.path.exists(os.path.join(d2, "relaunched.txt")), "IMPort was not started after the installer"
 finally:
     del sys.frozen
     sys.executable = real_exe

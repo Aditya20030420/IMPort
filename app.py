@@ -17,6 +17,7 @@ TAR = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
 JOBS = {}  # in-memory job table; a restart forgets jobs, and purge() then deletes their files
+WINDOW = False  # True when running in IMPort's own window rather than a browser tab
 ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 
 
@@ -106,10 +107,22 @@ def file(job, name):
     return send_from_directory(j["root"], name, as_attachment=request.args.get("download") == "1")
 
 
+@app.post("/api/open/<job>/<name>")
+def open_file(job, name):
+    """Open a result in the PC's own PDF/Excel app (a window has no 'new tab' to open it in)."""
+    j = JOBS.get(job) or abort(404)
+    if name != secure_filename(name) or not name.endswith((".xlsx", ".pdf")):
+        abort(404)
+    path = os.path.join(j["root"], name)
+    os.path.exists(path) or abort(404)
+    os.startfile(path)
+    return jsonify(ok=True)
+
+
 @app.get("/api/update")
 def update_state():
     s = updater.STATE
-    return jsonify(current=updater.VERSION, latest=s["version"], available=s["available"], error=s["error"])
+    return jsonify(current=updater.VERSION, latest=s["version"], available=s["available"], error=s["error"], window=WINDOW)
 
 
 @app.post("/api/update/apply")
@@ -118,7 +131,59 @@ def update_apply():
     return (jsonify(error=err), 500) if err else jsonify(ok=True)
 
 
+def free_port(preferred):
+    """The preferred port if nothing is using it, otherwise any free one."""
+    import socket
+    for p in (preferred, 0):
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", p))
+            return s.getsockname()[1]
+        except OSError:
+            pass
+        finally:
+            s.close()
+
+
+def run_window():
+    """IMPort in its own window (what the exe does): no terminal, no browser tab. Closing the window quits."""
+    global WINDOW
+    import ctypes, socket, time, webview
+    WINDOW = True
+    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+    guard = k32.CreateMutexW(None, False, "IMPort-single-instance")  # noqa: F841  held until the process ends
+    if k32.GetLastError() == 183:  # already running: bring that window to the front instead of opening another
+        hwnd = u32.FindWindowW(None, "IMPort")
+        if hwnd:
+            u32.ShowWindow(hwnd, 9)
+            u32.SetForegroundWindow(hwnd)
+        return
+    port = free_port(PORT)
+    ORIGINS.clear()
+    ORIGINS.update({f"http://127.0.0.1:{port}", f"http://localhost:{port}"})
+    purge()
+    if getattr(sys, "frozen", False) or os.environ.get("IMPORT_UPDATE_API"):
+        updater.start_background()
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    flask.cli.show_server_banner = lambda *a, **k: None
+    threading.Thread(target=lambda: app.run(host="127.0.0.1", port=port, threaded=True), daemon=True).start()
+    for _ in range(100):  # wait (up to 10 s) for the server before the window asks for the page
+        if socket.socket().connect_ex(("127.0.0.1", port)) == 0:
+            break
+        time.sleep(.1)
+    webview.settings["ALLOW_DOWNLOADS"] = True  # the result files are saved through a normal Save dialog
+    webview.create_window("IMPort", f"http://127.0.0.1:{port}", width=1280, height=860, min_size=(900, 600))
+    # A fixed profile folder, so the page keeps its light/dark choice (and no temp profile is left behind each run).
+    profile = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "IMPort", "webview")
+    webview.start(private_mode=False, storage_path=profile)
+    purge()  # the client files copied for this run
+    os._exit(0)
+
+
 if __name__ == "__main__":
+    if (getattr(sys, "frozen", False) or "--window" in sys.argv) and "--browser" not in sys.argv:
+        run_window()
+        sys.exit()
     import socket
     url = f"http://127.0.0.1:{PORT}"
     if socket.socket().connect_ex(("127.0.0.1", PORT)) == 0:  # already running: just open it

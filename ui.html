@@ -815,10 +815,19 @@ const h = /#job=(\w+)/.exec(location.hash);
 if (h) { view("progress"); progress(0, 1, "Loading results"); poll(h[1]); }
 renderSetup();
 
+/* in IMPort's own window "Open in a new tab" has no tab to open, so the PC's PDF app opens the file instead */
+let inWindow = false;
+$("#pdfNew").addEventListener("click", e => {
+  if (!inWindow) return;
+  e.preventDefault();
+  fetch("/api/open/" + job + "/" + encodeURIComponent(decodeURIComponent($("#pdfNew").pathname.split("/").pop())), {method: "POST"});
+});
+
 /* new version of IMPort.exe published? (the exe checks in the background; this just shows the answer) */
 async function checkUpdate() {
   try {
     const u = await (await fetch("/api/update")).json();
+    inWindow = u.window;
     $("#upd").hidden = !u.available;
     if (u.available) $("#upd span").textContent = "IMPort " + u.latest + " is available (you have " + u.current + ").";
     else if (u.latest === null && u.error === null) setTimeout(checkUpdate, 5000); // first check still running
