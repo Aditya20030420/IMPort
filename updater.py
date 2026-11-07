@@ -7,7 +7,7 @@ The download must match the SHA-256 GitHub records for the release file, or it i
 """
 import hashlib, json, os, re, subprocess, sys, tempfile, threading, time, urllib.request
 
-VERSION = "1.5"
+VERSION = "1.6"
 REPO = "Aditya20030420/IMPort-releases"
 SETUP, PORTABLE = "IMPort-Setup.exe", "IMPort.exe"
 CHECK_EVERY = 6 * 3600  # seconds; the app is often left open all day
