@@ -4,13 +4,10 @@ name: Release IMPort
 # IMPort-releases repo. Running copies of IMPort pick it up from there and offer "Update now".
 # Needs a repository secret RELEASES_TOKEN: a fine-grained personal access token limited to the
 # IMPort-releases repo with "Contents: Read and write".
-#
-# OFF for now: it only runs when started by hand (Actions > Release IMPort > Run workflow).
-# Once RELEASES_TOKEN is set, uncomment the push trigger to publish on every push to main.
 on:
-  # push:
-  #   branches: [main]
-  #   paths: [app.py, tally.py, updater.py, ui.html, template.xlsx, requirements.txt, build_exe.py, 'fonts/**', 'brand/**', 'installer/**']
+  push:
+    branches: [main]
+    paths: [app.py, tally.py, updater.py, ui.html, template.xlsx, requirements.txt, build_exe.py, 'fonts/**', 'brand/**', 'installer/**']
   workflow_dispatch:
 
 concurrency:
