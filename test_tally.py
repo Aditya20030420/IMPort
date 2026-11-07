@@ -148,7 +148,17 @@ try:
     assert "checksum" in updater.apply(exit_fn=lambda: None) and open(exe).read() == "echo old"  # wrong hash: refused, nothing swapped
     assert not os.path.exists(exe + ".new")
     updater.STATE["sha256"] = hashlib.sha256(NEW_EXE).hexdigest()
-    assert updater.apply(exit_fn=lambda: None) is None
+    # the relaunched IMPort must not inherit the old copy's temp-folder settings (it would fail to start)
+    os.environ["_MEIPASS2"], os.environ["_PYI_APPLICATION_HOME_DIR"] = "gone", "gone"
+    seen, real_popen = [], subprocess.Popen
+    subprocess.Popen = lambda *a, **k: (seen.append(k.get("env")), real_popen(*a, **k))[1]
+    try:
+        assert updater.apply(exit_fn=lambda: None) is None
+    finally:
+        subprocess.Popen = real_popen
+        del os.environ["_MEIPASS2"], os.environ["_PYI_APPLICATION_HOME_DIR"]
+    e = seen[0]
+    assert "_MEIPASS2" not in e and not any(k.startswith("_PYI") for k in e) and e["PYINSTALLER_RESET_ENVIRONMENT"] == "1", e
     for _ in range(50):
         if os.path.exists(os.path.join(d, "ran.txt")): break
         time.sleep(.2)

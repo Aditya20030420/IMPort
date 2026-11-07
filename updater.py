@@ -69,6 +69,15 @@ def start_background():
     threading.Thread(target=loop, daemon=True).start()
 
 
+def _clean_env():
+    """The environment for the update script. A one-file exe passes its temp-folder settings down to anything it
+    starts; the relaunched IMPort would reuse that folder, which is deleted when this copy exits ("Failed to load
+    Python DLL"). So drop those settings and tell PyInstaller to start fresh."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("_PYI") and k != "_MEIPASS2"}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 def _script(body):
     bat = os.path.join(tempfile.gettempdir(), "import_update.bat")
     with open(bat, "w", encoding="utf-8") as f:
@@ -124,7 +133,7 @@ def apply(exit_fn=lambda: os._exit(0)):
             os.remove(new)
             return "The download didn't match its checksum, so it was discarded."
         bat = _setup_script(new, exe) if via_setup else _swap_script(exe, new)
-        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, close_fds=True)  # no window
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, close_fds=True, env=_clean_env())  # no window
         threading.Timer(0.5, exit_fn).start()  # let the HTTP reply go out first
         return None
     except OSError as e:
