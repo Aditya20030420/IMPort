@@ -51,6 +51,15 @@ def main():
     if "--if-changed" in sys.argv and all(os.path.exists(f) and os.path.getmtime(f) >= newest_source() for f in (EXE, SETUP)):
         return
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    try:
+        build()
+    except subprocess.CalledProcessError:
+        print(open(LOG, encoding="utf-8", errors="replace").read()[-4000:])  # the build log is otherwise only a file, which CI can't show
+        raise
+    print(f"rebuilt {EXE} and {SETUP}")
+
+
+def build():
     with open(LOG, "w", encoding="utf-8") as log:
         run = lambda *a: subprocess.run(a, cwd=HERE, stdout=log, stderr=subprocess.STDOUT, check=True)
         log.write(f"build started {time.ctime()}\n")
