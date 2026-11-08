@@ -22,6 +22,9 @@ UninstallDisplayIcon={app}\IMPort.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+WizardDarkStyle=dynamic
+WizardImageFile=wizard-large-1.bmp,wizard-large-1.5.bmp,wizard-large-2.bmp
+WizardSmallImageFile=wizard-small-1.bmp,wizard-small-1.5.bmp,wizard-small-2.bmp
 CloseApplications=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 
