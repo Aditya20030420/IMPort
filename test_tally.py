@@ -7,6 +7,8 @@ import tally
 assert tally.floor_keys("6TH & 7TH GUEST FLOOR") == [6, 7]
 assert tally.floor_keys("SECOUND  FLOOR") == [2] and tally.floor_keys("FOUTH FLOOR") == [4]
 assert tally.floor_keys("BASEMENT 02") == [-2] and tally.floor_keys("SERVER ROOM (1st Floor)") == [100]
+assert tally.floor_keys("BANQUET BLOCK FF ICT 31/07/2026") == [1] and tally.floor_keys("BANQUET_BLOCK_FF_ICT_LAYOUT.pdf") == [1]
+assert tally.floor_keys("MAIN BLOCK GF ICT") == [0] and tally.floor_keys("BLOCK_SF_ICT") == [2] and tally.floor_keys("6TH_FLOOR_ICT") == [6]
 assert tally.floor_keys("SERVICE FLOOR") == []  # paired with the leftover floor sheet instead
 
 assert tally.switch_mix(49) == (1, 1) and tally.switch_mix(29) == (0, 1) and tally.switch_mix(14) == (1, 0)

@@ -66,8 +66,9 @@ def gray(c):
 
 
 def floor_keys(s):
-    """'6TH & 7TH GUEST FLOOR' -> [6, 7]. Basement n -> -n, ground 0, terrace 99, server room 100."""
-    s = s.upper()
+    """'6TH & 7TH GUEST FLOOR' -> [6, 7]. Basement n -> -n, ground 0, terrace 99, server room 100.
+    Also reads the usual abbreviations (GF, FF, SF, TF) and file names written with underscores."""
+    s = s.upper().replace("_", " ")  # "_" counts as a letter to the word-boundary test, so BLOCK_FF_ICT would hide the FF
     for word, k in (("SERVER", 100), ("TERRACE", 99), ("GROUND", 0)):
         if word in s:
             return [k]
@@ -76,6 +77,7 @@ def floor_keys(s):
         return [-int(b.group(1))]
     k = [int(n) for n in re.findall(r"\b(\d+)\s*(?:ST|ND|RD|TH)\b", s)]
     k += [ORD.index(w[:3]) + 1 for w in re.findall(r"\b(FIRST|SECO?U?ND|THIRD|FOU?R?TH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\b", s)]
+    k += [{"GF": 0, "FF": 1, "SF": 2, "TF": 3}[w] for w in re.findall(r"\b(GF|FF|SF|TF)\b", s)]
     return sorted(set(k))
 
 
