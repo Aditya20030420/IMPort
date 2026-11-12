@@ -11,6 +11,17 @@ assert tally.floor_keys("BANQUET BLOCK FF ICT 31/07/2026") == [1] and tally.floo
 assert tally.floor_keys("MAIN BLOCK GF ICT") == [0] and tally.floor_keys("BLOCK_SF_ICT") == [2] and tally.floor_keys("6TH_FLOOR_ICT") == [6]
 assert tally.floor_keys("SERVICE FLOOR") == []  # paired with the leftover floor sheet instead
 
+# a floor that the title and file name don't give is found from the sheet's own text, or by elimination
+sp = lambda *ts: [(t, None, sz, 0) for t, sz in ts]
+assert tally.floor_from_sheet(sp(("ICT NOTES", 6), ("SECOND FLOOR ICT LAYOUT", 20), ("REFER 5TH FLOOR", 5)), {}) == [2]
+assert tally.floor_from_sheet(sp(("LOBBY", 9), ("CAFE", 9), ("KITCHEN", 9)), {1: ["LOBBY", "CAFE", "KITCHEN", "BAR"], 2: ["GUEST ROOM 01"]}) == [1]
+assert tally.floor_from_sheet(sp(("LOBBY", 9)), {1: ["LOBBY"]}) == []
+fake = lambda keys: dict(path=f"x{keys}.pdf", keys=keys, flags=[])
+ds, errs = tally.resolve_floors([fake([1]), fake([]), fake([])], {1: [], 2: [], 3: []}, lambda d, k: dict(d, keys=[k]))
+assert [d["keys"] for d in ds] == [[1], [2], [3]] and not errs and "taken to be SECOND FLOOR" in ds[1]["flags"][0]
+ds, errs = tally.resolve_floors([fake([1]), fake([])], {1: []}, lambda d, k: dict(d, keys=[k]))
+assert len(ds) == 1 and len(errs) == 1
+
 assert tally.switch_mix(49) == (1, 1) and tally.switch_mix(29) == (0, 1) and tally.switch_mix(14) == (1, 0)
 assert tally.switch_mix(0) == (0, 0) and tally.switch_mix(96) == (0, 2)
 assert tally.pick_rack(9) == "AM" and tally.pick_rack(22) == "AN" and tally.pick_rack(60) == "AP"

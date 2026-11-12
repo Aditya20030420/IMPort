@@ -451,8 +451,44 @@ def assign(syms, labels, guest, walls=None):
     return rooms, gnames, links, anchors
 
 
-def read_drawing(path, known=None):
-    """known: {floor key: room names in the current matrix}, so rooms written small on the drawing still count"""
+def floor_from_sheet(spans, known):
+    """The title block and the file name don't name the floor: look for a floor heading anywhere on the sheet (the
+    biggest text wins), then for the matrix floor whose room names turn up on it."""
+    for t, _, _, _ in sorted(spans, key=lambda s: -s[2]):
+        if re.search(r"FLOOR|FLR|LEVEL|BASEMENT|TERRACE|GROUND", t, re.I) and floor_keys(t):
+            return floor_keys(t)
+    if known:
+        seen = {norm(t) for t, _, _, _ in spans}
+        hits = sorted(((sum(norm(n) in seen for n in names), k) for k, names in known.items()), reverse=True)
+        if hits and hits[0][0] >= 3 and (len(hits) == 1 or hits[0][0] >= 2 * hits[1][0]):
+            return [hits[0][1]]
+    return []
+
+
+def resolve_floors(drawings, known, reread):
+    """Give each drawing that doesn't say its floor one of the floors still without a drawing (the matrix's floors, or
+    the next free numbers when there's no matrix), in file order. reread(drawing, key) reads it again as that floor.
+    -> (drawings, errors)"""
+    taken = {k for d in drawings for k in d["keys"]}
+    free = [k for k in sorted(known) if k not in taken] if known else [k for k in range(0, 100) if k not in taken]
+    out, errors = [], []
+    for d in drawings:
+        if d["keys"]:
+            out.append(d)
+        elif free:
+            k = free.pop(0)
+            d = reread(d, k)
+            d["flags"] = [f"The drawing doesn't say which floor it is, so it was taken to be {floor_name(k)} (the next floor "
+                          f"without a drawing). If that's wrong, put the floor in the file name, for example 'FF' or '2nd Floor'."] + d["flags"]
+            out.append(d)
+        else:
+            errors.append(f"{os.path.basename(d['path'])}: couldn't tell which floor this is, and every floor already has a drawing")
+    return out, errors
+
+
+def read_drawing(path, known=None, force=None):
+    """known: {floor key: room names in the current matrix}, so rooms written small on the drawing still count.
+    force: the floor to use when the sheet doesn't say."""
     page = fitz.open(path)[0]
     M = page.rotation_matrix  # work in the orientation the sheet is viewed in
     words = [(fitz.Rect(w[:4]) * M, w[4]) for w in page.get_text("words")]
@@ -479,9 +515,7 @@ def read_drawing(path, known=None):
                     r |= rr
                 lines.append((" ".join(t for t, _, _ in g), r, max(sz for _, _, sz in g)))
     tb_x, title, project, dwg, rev = title_block(words)
-    keys = floor_keys(title or "") or floor_keys(os.path.basename(path))
-    if not keys:
-        raise ValueError(f"couldn't tell which floor this is from the title '{title}' or the file name")
+    keys = force or floor_keys(title or "") or floor_keys(os.path.basename(path)) or floor_from_sheet(spans, known)
     legend, box = read_legend(words, spans)
     sig_item = {r["sig"]: r["item"] for r in legend if r["sig"] and r["item"]}
     by_text = collections.defaultdict(set)
@@ -1166,6 +1200,8 @@ def run(pdfdir, out, previous=None, progress=None):
             drawings.append(read_drawing(p, known))
         except Exception as e:  # one bad sheet shouldn't sink the rest; it is reported
             errors.append(f"{os.path.basename(p)}: couldn't read this drawing, {e}")
+    drawings, unplaced = resolve_floors(drawings, known, lambda d, k: read_drawing(d["path"], known, force=[k]))
+    errors += unplaced
     if not drawings:
         raise SystemExit("None of the drawings could be read: " + "; ".join(errors) if errors else "No PDF drawings were found.")
     for d in drawings:
