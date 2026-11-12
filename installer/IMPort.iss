@@ -36,3 +36,29 @@ Name: "{autodesktop}\IMPort"; Filename: "{app}\IMPort.exe"
 
 [Run]
 Filename: "{app}\IMPort.exe"; Description: "Open IMPort"; Flags: nowait postinstall skipifsilent
+
+; An uninstall or update used to leave files behind when a copy of IMPort was still running (even one with no
+; window), because Windows won't delete a program that is in use. So the running copy is ended first, and
+; whatever is left in the install folder is removed with the uninstall.
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+
+[Code]
+procedure EndRunningCopies();
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM IMPort.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  EndRunningCopies();
+  Result := True;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  EndRunningCopies();
+  Result := True;
+end;

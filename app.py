@@ -153,11 +153,25 @@ def run_window():
     k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
     guard = k32.CreateMutexW(None, False, "IMPort-single-instance")  # noqa: F841  held until the process ends
     if k32.GetLastError() == 183:  # already running: bring that window to the front instead of opening another
-        hwnd = u32.FindWindowW(None, "IMPort")
+        hwnd = 0
+        for _ in range(80):  # the other copy may still be starting; give it 8 s to show its window
+            hwnd = u32.FindWindowW(None, "IMPort")
+            if hwnd:
+                break
+            time.sleep(.1)
         if hwnd:
             u32.ShowWindow(hwnd, 9)
             u32.SetForegroundWindow(hwnd)
-        return
+            return
+        if not getattr(sys, "frozen", False):
+            return
+        # The other copy never showed a window: a leftover from a crashed or half-closed run. Left alone it would
+        # make every launch do nothing, and it locks the program's files so an update or uninstall can't finish.
+        # End it (not this process, nor the launcher that started it) and carry on starting normally.
+        import subprocess
+        subprocess.run(["taskkill", "/F", "/T", "/IM", "IMPort.exe", "/FI", f"PID ne {os.getpid()}", "/FI", f"PID ne {os.getppid()}"],
+                       capture_output=True, creationflags=0x08000000)
+        time.sleep(1)
     port = free_port(PORT)
     ORIGINS.clear()
     ORIGINS.update({f"http://127.0.0.1:{port}", f"http://localhost:{port}"})
