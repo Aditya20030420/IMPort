@@ -14,6 +14,7 @@ assert tally.floor_keys("SERVICE FLOOR") == []  # paired with the leftover floor
 # a floor that the title and file name don't give is found from the sheet's own text, or by elimination
 sp = lambda *ts: [(t, None, sz, 0) for t, sz in ts]
 assert tally.floor_from_sheet(sp(("ICT NOTES", 6), ("SECOND FLOOR ICT LAYOUT", 20), ("REFER 5TH FLOOR", 5)), {}) == [2]
+assert tally.floor_from_sheet(sp(("OPEN TERRACE FOR MEP SERVICES & EQUIPMENTS", 12), ("GREEN AREA AT BELOW LEVEL", 9)), {}) == []
 assert tally.floor_from_sheet(sp(("LOBBY", 9), ("CAFE", 9), ("KITCHEN", 9)), {1: ["LOBBY", "CAFE", "KITCHEN", "BAR"], 2: ["GUEST ROOM 01"]}) == [1]
 assert tally.floor_from_sheet(sp(("LOBBY", 9)), {1: ["LOBBY"]}) == []
 fake = lambda keys: dict(path=f"x{keys}.pdf", keys=keys, flags=[])
@@ -227,3 +228,19 @@ if d and p:
     assert len(rooms) == 29 and sum(g5.cell(r, 5).value == 2 for r in rooms) == 4                  # 29 rooms, 4 suites
     print("end-to-end ok")
 print("ok")
+
+# a legend with Symbol and Description columns but no Qty column still reads, row by row
+R = lambda x0, y0, x1, y1: tally.fitz.Rect(x0, y0, x1, y1)
+lw = [(R(100, 10, 160, 22), "Symbol"), (R(200, 10, 280, 22), "Description"), (R(200, 50, 260, 62), "TELEPHONE"), (R(200, 90, 280, 102), "Indoor"),
+      (R(285, 90, 320, 102), "Wi-Fi"), (R(100, 52, 120, 60), "TEL"), (R(100, 92, 120, 100), "WIFI"), (R(200, 400, 300, 412), "ELSEWHERE")]
+ls = [(w, r, 6, 0) for r, w in lw if w in ("TEL", "WIFI")]
+rows, box = tally.read_legend(lw, ls)
+assert [r["desc"] for r in rows] == ["TELEPHONE", "Indoor Wi-Fi"] and all(r["qty"] is None for r in rows)
+assert [r["sig"][0] for r in rows] == ["TEL", "WIFI"]
+print("legend without qty ok")
+
+# two drawings for one floor are reported, not silently dropped
+rv = []
+tally.prepare([dict(path="a/GF.pdf", keys=[0], gnames=[]), dict(path="a/LOWER GF.pdf", keys=[0], gnames=[])], {"floors": {}, "cons": {}}, rv)
+assert len(rv) == 1 and "GF.pdf and LOWER GF.pdf" in rv[0][7]
+print("duplicate floors ok")

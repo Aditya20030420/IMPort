@@ -128,17 +128,28 @@ def read_legend(words, spans):
         k = w.lower().strip(":-.")
         if k in ("qty", "description", "symbol", "sym"):
             hdr[k] = r
-    if "qty" not in hdr or "description" not in hdr:
-        raise ValueError("couldn't find the legend table (it needs Description and Qty columns)")
-    d, q = hdr["description"], hdr["qty"]
+    if "description" not in hdr:
+        raise ValueError("couldn't find the legend table (it needs a Description column)")
+    d, q = hdr["description"], hdr.get("qty")
     xs = hdr.get("symbol", hdr.get("sym", fitz.Rect(d.x0 - 330, 0, 0, 0))).x0 - 20
+    right = q.x0 - 5 if q else d.x1 + 150  # the description column ends at the Qty column, or a little past its heading
     nums, last = [], d.y1
-    for r, w in sorted(((r, w) for r, w in words if re.fullmatch(r"\d{1,3}", w) and abs(r.x0 - q.x0) < 40 and r.y0 > d.y1),
-                       key=lambda t: t[0].y0):
-        if r.y0 - last > 250:  # past the bottom of the table
-            break
-        nums.append((r, int(w)))
-        last = r.y1
+    if q:
+        for r, w in sorted(((r, w) for r, w in words if re.fullmatch(r"\d{1,3}", w) and abs(r.x0 - q.x0) < 40 and r.y0 > d.y1),
+                           key=lambda t: t[0].y0):
+            if r.y0 - last > 250:  # past the bottom of the table
+                break
+            nums.append((r, int(w)))
+            last = r.y1
+    else:  # no Qty column: every line of the Description column is a row, and the drawing is the only source of counts
+        for r, w in sorted(((r, w) for r, w in words if r.y0 > d.y1 and d.x0 - 30 <= r.x0 < right), key=lambda t: t[0].y0):
+            if nums and abs((r.y0 + r.y1) / 2 - (nums[-1][0].y0 + nums[-1][0].y1) / 2) < 8:
+                nums[-1] = (nums[-1][0] | r, None)
+            elif r.y0 - last > 90:  # past the bottom of the table
+                break
+            else:
+                nums.append((fitz.Rect(r), None))
+            last = nums[-1][0].y1
     ys = [(r.y0 + r.y1) / 2 for r, _ in nums]
     rows = []
     for i, (r, n) in enumerate(nums):
@@ -146,13 +157,13 @@ def read_legend(words, spans):
         bot = (ys[i] + ys[i + 1]) / 2 if i + 1 < len(ys) else ys[i] + (ys[i] - top)
         inband = lambda rr: top <= (rr.y0 + rr.y1) / 2 < bot
         desc = " ".join(w for rr, w in sorted(words, key=lambda t: (round(t[0].y0), t[0].x0))
-                        if inband(rr) and d.x0 - 10 <= rr.x0 < q.x0 - 5)
+                        if inband(rr) and (d.x0 - 10 if q else d.x0 - 30) <= rr.x0 < right)
         if not desc:
             continue
         sig = next(((t, c) for t, rr, _, c in spans if t in TAGS and inband(rr) and xs <= rr.x0 < d.x0), None)
         item = next((it for it, (keys, _, _) in ITEMS.items() if any(k in desc.lower() for k in keys)), None)
         rows.append(dict(desc=desc, qty=n, item=item, sig=sig, cell=fitz.Rect(xs, top, d.x0 - 5, bot)))
-    box = fitz.Rect(xs, d.y0 - 150, q.x1 + 40, bot if nums else d.y1 + 50)
+    box = fitz.Rect(xs, d.y0 - 150, q.x1 + 40 if q else right + 20, bot if nums else d.y1 + 50)
     return rows, box
 
 
@@ -455,7 +466,8 @@ def floor_from_sheet(spans, known):
     """The title block and the file name don't name the floor: look for a floor heading anywhere on the sheet (the
     biggest text wins), then for the matrix floor whose room names turn up on it."""
     for t, _, _, _ in sorted(spans, key=lambda s: -s[2]):
-        if re.search(r"FLOOR|FLR|LEVEL|BASEMENT|TERRACE|GROUND", t, re.I) and floor_keys(t):
+        # a heading ("FIRST FLOOR ICT LAYOUT"), not a note on the plan ("OPEN TERRACE FOR MEP SERVICES")
+        if re.search(r"FLOOR|FLR|BASEMENT|TERRACE|GROUND", t, re.I) and re.search(r"PLAN|LAYOUT|ICT", t, re.I) and floor_keys(t):
             return floor_keys(t)
     if known:
         seen = {norm(t) for t, _, _, _ in spans}
@@ -528,18 +540,19 @@ def read_drawing(path, known=None, force=None):
             syms.append(Sym(t, it, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, round(sz, 1)))
     # symbols with no text tag (co-ax), or whose tags aren't text on this sheet, are found by their shape
     found = collections.Counter(s.item for s in syms)
-    shaped = [r for r in legend if r["item"] and r["qty"] and not found[r["item"]]]
+    shaped = [r for r in legend if r["item"] and r["qty"] != 0 and not found[r["item"]]]
     paths = page.get_cdrawings()
     if shaped:
         syms += shape_syms(paths, M, shaped, lambda p: box.contains(p) or p.x >= (tb_x or 1e9))
     walls = Walls(paths, M)
     leg, plan = collections.Counter(), collections.Counter(s.item for s in syms)
     for r in legend:
-        if r["item"]:
+        if r["item"] and r["qty"] is not None:
             leg[r["item"]] += r["qty"]
+    has_qty = any(r["qty"] is not None for r in legend)  # some legends list the symbols without quantities
     # count what is drawn; the legend is only a cross-check. An untagged symbol whose shape wasn't found
     # either falls back to the legend.
-    untagged = {r["item"] for r in legend if r["item"]} - {r["item"] for r in legend if r["sig"]} - set(plan)
+    untagged = {r["item"] for r in legend if r["item"] and r["qty"] is not None} - {r["item"] for r in legend if r["sig"]} - set(plan)
     items = {it: leg[it] if it in untagged else plan[it] for it in ITEMS if it in leg or plan[it]}
     guest = "In-Room WiFi" in items
     labels = room_labels(lines, [n for k in keys for n in (known or {}).get(k, [])])
@@ -551,11 +564,13 @@ def read_drawing(path, known=None, force=None):
             rooms[n]["CO-AX"] = c
             budget -= c
     flags = []
-    unused = [f"The legend lists '{r['desc']}' ({r['qty']}), but the matrix has no column for it, so it wasn't counted."
+    unused = [f"The legend lists '{r['desc']}'" + (f" ({r['qty']})" if has_qty else "") + ", but the matrix has no column for it, so it wasn't counted."
               for r in legend if not r["item"]]
     for it in items:
         if it in untagged:
             flags.append(f"{it}: couldn't find this symbol on the drawing (by its label or its shape), so used the legend number ({leg[it]}).")
+        elif not has_qty:
+            pass  # the legend has no quantities to check the count against
         elif it not in leg:
             flags.append(f"{it}: found {plan[it]} on the drawing, but the legend doesn't list it.")
         elif plan[it] != leg[it]:
@@ -754,7 +769,14 @@ REVIEW_HEAD = ["Floor", "Type", "Room / item", "Legend", "Plan", "Previous", "Ne
 
 def prepare(drawings, prev, review):
     """-> floors {key: drawing}, plates {outlet mix: (single, dual)}, sorted floor keys."""
-    floors = {k: d for d in drawings for k in d["keys"]}
+    floors = {}
+    for d in drawings:
+        for k in d["keys"]:
+            if k in floors:  # the later file silently replaced the earlier one before this note
+                review.append([floor_name(k), "Drawing", "", "", "", "", "", f"Two drawings are for {floor_name(k)}: "
+                               f"{os.path.basename(floors[k]['path'])} and {os.path.basename(d['path'])}. Only the second was counted. "
+                               "If one is a different level (a lower or mezzanine floor), say so in its title."])
+            floors[k] = d
     plates = collections.defaultdict(collections.Counter)
     for f in prev["floors"].values():
         for _, c in f["rows"]:
