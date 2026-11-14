@@ -73,6 +73,10 @@ button,input,select{font:inherit;color:inherit}
 .btn--line:hover{border-color:var(--purple);color:var(--purple)}
 .btn--ghost{background:transparent;color:var(--muted)}
 .btn--ghost:hover{color:var(--ink);background:#eceef5}
+.btn--danger{background:var(--bad);color:#fff}.btn--danger:hover{filter:brightness(.92)}
+.modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(15,23,42,.45)}.modal[hidden]{display:none}
+.modal__box{max-width:420px;width:100%;padding:22px 22px 18px}.modal__box h2{font-size:18px}.modal__box p{margin:8px 0 18px;color:var(--muted)}
+.modal__btns{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .btn--lg{min-height:48px;font-size:15px;width:100%}
 .upd{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding:10px 20px;background:var(--purple-50);border-bottom:1px solid #fde68a;font-size:14px;font-weight:500;color:var(--ink)}
 .upd[hidden]{display:none}
@@ -528,6 +532,17 @@ td.chg{background:rgba(245,158,11,.07)}
   </section>
 </main>
 
+<div id="confirmBg" class="modal" hidden>
+  <div class="card modal__box" role="alertdialog" aria-modal="true" aria-labelledby="cfH" aria-describedby="cfP">
+    <h2 id="cfH">Clear everything?</h2>
+    <p id="cfP">This removes the drawings, the matrix file and the results on screen. Files you already saved or downloaded are not affected.</p>
+    <div class="modal__btns">
+      <button class="btn btn--line" type="button" id="cfNo">Cancel</button>
+      <button class="btn btn--danger" type="button" id="cfYes">Clear everything</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -663,7 +678,25 @@ async function poll(id) {
     setTimeout(() => poll(id), 500);
   } catch (e) { history.replaceState(null, "", location.pathname); view("setup"); showErr(e.message); }
 }
-$("#again").onclick = () => { history.replaceState(null, "", location.pathname); showErr(""); view("setup"); };
+/* Start over: ask, then put IMPort back exactly as it was when it opened */
+function resetAll() {
+  drawings = []; previous = null; nameTouched = false; res = null; job = null; seen = []; fType = "look";
+  for (const id of ["#inFiles", "#inFolder", "#inPrev", "#fText"]) $(id).value = "";
+  $("#outName").value = "port_matrix";
+  showErr("");
+  const pl = $("#pList"); pl.innerHTML = ""; pl.hidden = true;
+  $("#pBar").style.width = "0%"; $("#pMsg").textContent = ""; $("#pCount").textContent = "";
+  $("#pdfFrame").removeAttribute("src"); $("#pdfNew").removeAttribute("href");
+  selectTab("t-floors");
+  history.replaceState(null, "", location.pathname);
+  renderSetup(); view("setup");
+}
+const askClear = on => { $("#confirmBg").hidden = !on; if (on) $("#cfNo").focus(); else $("#again").focus(); };
+$("#again").onclick = () => askClear(true);
+$("#cfNo").onclick = () => askClear(false);
+$("#cfYes").onclick = () => { $("#confirmBg").hidden = true; resetAll(); };
+$("#confirmBg").onclick = e => { if (e.target === $("#confirmBg")) askClear(false); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#confirmBg").hidden) askClear(false); });
 
 /* ---------- results ---------- */
 const fileUrl = (name, dl) => `/api/file/${job}/${encodeURIComponent(name)}${dl ? "?download=1" : ""}`;
