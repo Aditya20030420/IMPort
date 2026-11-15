@@ -1107,7 +1107,7 @@ async function checkUpdate() {
     const u = await (await fetch("/api/update")).json();
     inWindow = u.window;
     $("#upd").hidden = !u.available;
-    if (u.available) $("#upd span").textContent = "IMPort " + u.latest + " is available (you have " + u.current + ").";
+    if (u.available) $("#upd span").textContent = "IMPort " + u.latest + " is available (you have " + u.current + ")." + (u.failed ? " The last update did not finish: " + u.failed : "");
     else if (u.latest === null && u.error === null) setTimeout(checkUpdate, 5000); // first check still running
   } catch (e) {}
 }

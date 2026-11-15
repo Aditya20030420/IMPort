@@ -213,7 +213,7 @@ def open_file(job, name):
 @app.get("/api/update")
 def update_state():
     s = updater.STATE
-    return jsonify(current=updater.VERSION, latest=s["version"], available=s["available"], error=s["error"], window=WINDOW)
+    return jsonify(current=updater.VERSION, latest=s["version"], available=s["available"], error=s["error"], failed=s["failed"], window=WINDOW)
 
 
 @app.post("/api/update/apply")

@@ -192,6 +192,18 @@ try:
         time.sleep(.2)
     assert os.path.exists(os.path.join(d2, "setup_ran.txt")), "the installer was not run"
     assert os.path.exists(os.path.join(d2, "relaunched.txt")), "IMPort was not started after the installer"
+    # an installer that fails is reported on the next start, not silently retried forever
+    os.remove(os.path.join(d2, "relaunched.txt"))
+    NEW_SETUP = b"exit 1" + bytes([13, 10])
+    updater.STATE.update(available=True, url=updater.API + "setup", sha256=hashlib.sha256(NEW_SETUP).hexdigest())
+    assert updater.apply(exit_fn=lambda: None) is None
+    for _ in range(80):
+        if os.path.exists(os.path.join(d2, "relaunched.txt")): break
+        time.sleep(.2)
+    assert os.path.exists(updater.FAILED), "a failed installer was not recorded"
+    REL = {"tag_name": "v99.0", "assets": [{"name": "IMPort-Setup.exe", "browser_download_url": "http://x/Setup", "digest": "sha256:cd"}]}
+    updater.check(); assert updater.STATE["failed"] and "installer" in updater.STATE["failed"], updater.STATE
+    os.remove(updater.FAILED)
 finally:
     del sys.frozen
     sys.executable = real_exe

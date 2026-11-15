@@ -12,13 +12,14 @@ REPO = "Aditya20030420/IMPort-releases"
 SETUP, PORTABLE = "IMPort-Setup.exe", "IMPort.exe"
 CHECK_EVERY = 6 * 3600  # seconds; the app is often left open all day
 SETUP_TMP = os.path.join(tempfile.gettempdir(), "IMPort-Setup-update.exe")
+FAILED = os.path.join(tempfile.gettempdir(), "IMPort-update-failed.txt")  # written by the update script when it could not finish
 
 # Tests may point these at a local server; a frozen exe never honours that.
 API = "https://api.github.com/repos/%s/releases/latest" % REPO
 if not getattr(sys, "frozen", False):
     API = os.environ.get("IMPORT_UPDATE_API", API)
 
-STATE = {"available": False, "version": None, "url": None, "sha256": None, "error": None, "busy": False}
+STATE = {"available": False, "version": None, "url": None, "sha256": None, "error": None, "busy": False, "failed": None}
 _lock = threading.Lock()
 
 
@@ -47,8 +48,13 @@ def check():
         want = SETUP if installed() else PORTABLE  # an installed copy updates through the installer
         asset = next((a for a in rel.get("assets", []) if a.get("name") == want), None)
         digest = (asset or {}).get("digest") or ""
+        try:  # the last update attempt, if it did not finish
+            with open(FAILED, encoding="utf-8", errors="replace") as f:
+                failed = f.read().strip() or None
+        except OSError:
+            failed = None
         with _lock:
-            STATE.update(error=None, version=rel.get("tag_name", "").lstrip("v"))
+            STATE.update(error=None, version=rel.get("tag_name", "").lstrip("v"), failed=failed)
             newer = bool(new and cur and new > cur and asset)
             # Without a published checksum we can't verify the file, so don't offer a blind install.
             STATE.update(available=newer and digest.startswith("sha256:"),
@@ -101,12 +107,35 @@ start "" "{exe}"
 
 
 def _setup_script(setup, exe):
-    """A batch file that runs the downloaded installer quietly, waits for it, and starts IMPort again."""
-    return _script(f'''ping 127.0.0.1 -n 3 >nul
-start /wait "" "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
+    """A batch file that ends every running copy of IMPort, runs the downloaded installer quietly, waits for it, and
+    starts IMPort again. A copy left running (even one with no window) makes the installer give up, so it is ended
+    here first, with retries. If a copy can't be ended or the installer fails, the reason goes into FAILED for the next
+    start to show, and the details into IMPort-update.log and IMPort-setup.log in the temp folder."""
+    name = os.path.basename(exe)
+    return _script(rf"""set "LOG=%TEMP%\IMPort-update.log"
+set "FAIL=%TEMP%\IMPort-update-failed.txt"
+del "%FAIL%" 2>nul
+for %%I in ("%TEMP%") do set "TMPS=%%~sI"
+echo %date% %time% updating > "%LOG%"
+ping 127.0.0.1 -n 3 >nul
+set n=0
+:kill
+"%SystemRoot%\System32\taskkill.exe" /F /T /IM "{name}" >> "%LOG%" 2>&1
+ping 127.0.0.1 -n 3 >nul
+"%SystemRoot%\System32\tasklist.exe" /FI "IMAGENAME eq {name}" 2>nul | "%SystemRoot%\System32\find.exe" /I "{name}" >nul
+if errorlevel 1 goto install
+set /a n+=1
+if %n% lss 5 goto kill
+echo a copy of {name} could not be ended >> "%LOG%"
+echo A copy of IMPort is still running and cannot be closed. Restart the PC, then update again.> "%FAIL%"
+goto relaunch
+:install
+start /wait "" "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=%TMPS%\IMPort-setup.log
+if errorlevel 1 echo The installer did not finish. Its log is IMPort-setup.log in the temp folder.> "%FAIL%"
+:relaunch
 start "" "{exe}"
 del "{setup}"
-''')
+""")
 
 
 def apply(exit_fn=lambda: os._exit(0)):
