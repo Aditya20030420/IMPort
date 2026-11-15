@@ -399,6 +399,18 @@ td.chg{background:rgba(245,158,11,.07)}
 .dark .chk__view{background:#fff}
 .dark .chk__flags{background:rgba(143,67,8,.25);color:#fcd9b0;border-color:rgba(247,211,176,.3)}
 </style>
+<style>/* setup polish */
+.flow{list-style:none;margin:18px 0 0;padding:0;display:flex;gap:8px;flex-wrap:wrap;counter-reset:f}
+.flow li{counter-increment:f;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--muted);padding:6px 12px 6px 8px;border:1px solid var(--line-2);border-radius:999px}
+.flow li::before{content:counter(f);display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--purple-50);color:var(--purple);font:700 11px Sora,sans-serif}
+.flow li + li{position:relative}
+.drop:hover{border-color:var(--purple)}
+.drop__btns .btn{min-width:96px}
+.btn--primary:disabled{opacity:.55}
+.eta{font-size:13px;color:var(--muted);margin:2px 0 0;text-align:center}
+.dropall{position:fixed;inset:0;z-index:30;display:none;place-items:center;background:rgba(15,23,42,.55);color:#fff;font:700 22px Sora,Inter,sans-serif;pointer-events:none}
+.dropall.on{display:grid}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -438,7 +450,8 @@ td.chg{background:rgba(245,158,11,.07)}
   <section id="setup" aria-labelledby="setup-h">
     <div class="lead">
       <h1 id="setup-h">Drawings in, port matrix out</h1>
-      <p>Add your drawings and your current matrix. IMPort fills in the counts for you.</p>
+      <p>Add your drawings and your current matrix. IMPort counts every symbol from the drawing itself and you check it before the Excel is written.</p>
+      <ol class="flow" aria-label="How it works"><li>Add the drawings</li><li>Check the counts on the plan</li><li>Download the Excel</li></ol>
     </div>
     <div id="err" class="alert alert--bad" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
@@ -458,7 +471,7 @@ td.chg{background:rgba(245,158,11,.07)}
         </div>
         <ul class="files" id="listD" aria-label="Selected drawings"></ul>
         <div class="files__sum" id="sumD" hidden><span class="num"></span><button class="linkbtn" type="button" id="clearD">Clear all</button></div>
-        <p class="help">One PDF per floor.</p>
+        <p class="help">One PDF per floor, exported from AutoCAD. Counts come from the drawing; the legend’s quantities are not used.</p>
       </div>
 
       <div class="card step">
@@ -655,7 +668,7 @@ function renderSetup() {
      <button class="iconbtn" type="button" id="rmPrev" aria-label="Remove ${esc(previous.name)}">${ico("x")}</button></li>` : "";
   $("#run").disabled = !drawings.length;
   $("#runHint").textContent = drawings.length
-    ? (previous ? "Ready. CCTV, plates and racks come from the current matrix." : "Ready. New project: CCTV, plates and racks start empty.")
+    ? (previous ? "Ready. You will check the counts on each plan before the Excel is written. CCTV, plates and racks come from the current matrix." : "Ready. You will check the counts on each plan before the Excel is written. New project: CCTV, plates and racks start empty.")
     : "Add a drawing to start.";
 }
 
@@ -680,8 +693,19 @@ function dropzone(el, onFiles) {
 }
 dropzone($("#dropD"), addDrawings);
 dropzone($("#dropP"), fs => setPrevious(fs.find(f => XLSX.test(f.name)) || fs[0]));
+const dropAll = document.createElement("div"); dropAll.className = "dropall"; dropAll.textContent = "Drop to add"; document.body.appendChild(dropAll);
+let dragN = 0;
+const onSetup = () => !$("#setup").hidden;
+window.addEventListener("dragenter", e => { if (onSetup() && e.dataTransfer?.types?.includes("Files")) { dragN++; dropAll.classList.add("on"); } });
+window.addEventListener("dragleave", () => { if (--dragN <= 0) { dragN = 0; dropAll.classList.remove("on"); } });
 window.addEventListener("dragover", e => e.preventDefault());
-window.addEventListener("drop", e => e.preventDefault());
+window.addEventListener("drop", async e => {  // a drop anywhere on the setup page: PDFs and archives are drawings, an .xlsx is the matrix
+  e.preventDefault(); dragN = 0; dropAll.classList.remove("on");
+  if (!onSetup() || e.defaultPrevented && e.target.closest?.(".drop")) return;
+  const fs = await filesFromDrop(e.dataTransfer);
+  const x = fs.find(f => XLSX.test(f.name)); if (x) setPrevious(x);
+  const d = fs.filter(f => DWG.test(f.name)); if (d.length) addDrawings(d);
+});
 $("#pickFiles").onclick = () => $("#inFiles").click();
 $("#pickFolder").onclick = () => $("#inFolder").click();
 $("#pickPrev").onclick = () => $("#inPrev").click();
@@ -726,6 +750,10 @@ function progress(step, total, msg) {
     return `<li class="${st}"><span class="dot"></span>${esc(f.name)}</li>`;
   }).join("");
   $("#pBar").style.width = Math.round(100 * step / Math.max(total, 1)) + "%";
+  if (!progress.t0 || step === 0) progress.t0 = Date.now();
+  const left = step >= 1 && step < total - 2 ? Math.round((Date.now() - progress.t0) / step * (total - 2 - step) / 1000) : null;
+  let eta = $("#pEta"); if (!eta) { eta = document.createElement("p"); eta.id = "pEta"; eta.className = "eta"; $("#pCount").after(eta); }
+  eta.textContent = left === null ? "" : left < 5 ? "Almost done reading" : `About ${left >= 90 ? Math.round(left / 60) + " min" : left + " s"} left`;
   $("#pCount").textContent = total > 1 ? `Step ${Math.min(step + 1, total)} of ${total}` : "";
 }
 async function poll(id) {

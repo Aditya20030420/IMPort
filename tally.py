@@ -61,6 +61,14 @@ BATH = "Bathroom telephone"
 
 # ---------- drawings ----------
 
+def holds(c, r):  # rectangle r lies inside rectangle c (plain arithmetic: PyMuPDF's own Rect.contains is ~100x slower, and this runs a million times)
+    return c.x0 <= r.x0 and c.y0 <= r.y0 and r.x1 <= c.x1 and r.y1 <= c.y1
+
+
+def has(R, x, y):
+    return R.x0 <= x <= R.x1 and R.y0 <= y <= R.y1
+
+
 def gray(c):
     r, g, b = c >> 16 & 255, c >> 8 & 255, c & 255
     return r == g == b and 0 < r < 255  # architect's layers are grey; ICT symbols are black or coloured
@@ -286,7 +294,7 @@ def shape_syms(paths, M, rows, skip):
     for p in raw:
         r = fitz.Rect(p["rect"]) * M
         for t, row in zip(tmpls, rows):
-            if row["cell"].contains(r):
+            if holds(row["cell"], r):
                 t.append(p)
     keys = {(colour(p.get("color")), colour(p.get("fill"))) for t in tmpls for p in t}
     ix = Pieces(f for f in (piece(p) for p in raw if (colour(p.get("color")), colour(p.get("fill"))) in keys) if f)
@@ -606,11 +614,11 @@ def ict_blobs(paths, M, layers, skip):
     return out
 
 
-def blob_syms(row, paths, M, skip):
+def blob_syms(row, paths, M, skip, prects):
     """Copies of a legend symbol that stands on its own (the bathroom telephone's icon): groups of touching pieces, in the
     icon's own colours and layers, made of about as many pieces as the legend's drawing. Used for symbols with no text tag
     whose shape the matcher can't follow. Taking only the icon's colours keeps it apart from a symbol drawn beside it."""
-    tmpl = [p for p in paths if row["cell"].contains(fitz.Rect(p["rect"]) * M)]
+    tmpl = [p for p, (pr, _) in zip(paths, prects) if holds(row["cell"], pr)]
     if len(tmpl) < 15:
         return []
     cols = set(colour_hist(tmpl))
@@ -690,17 +698,17 @@ def read_drawing(path, known=None, force=None):
     frame = sheet_frame(paths, M, page.rect)
     if frame is not None:
         frame = fitz.Rect(frame.x0 + 10, frame.y0 + 10, frame.x1 - 10, frame.y1 - 10)  # a symbol on the border line is cut by it
-    inside = lambda x, y: frame is None or frame.contains(fitz.Point(x, y))
+    inside = lambda x, y: frame is None or has(frame, x, y)
     syms = [s for s in syms if inside(s.x, s.y)]  # a symbol hanging off the sheet's border is not on the plan
-    skip = lambda p: box.contains(p) or p.x >= (tb_x or 1e9) or not inside(p.x, p.y)
+    skip = lambda p: has(box, p.x, p.y) or p.x >= (tb_x or 1e9) or not inside(p.x, p.y)
     # Counted from the drawing only; the legend's quantities are never used. Every legend symbol is looked for twice, by its
     # text tag and by its drawn shape. A symbol both see counts once; one that only the shape sees is added.
     syms, seen = merge_found(syms, shape_syms(paths, M, [r for r in legend if r["item"]], skip))
     # the layers the legend symbols are drawn on hold every ICT mark on the plan
     prects = [(fitz.Rect(p["rect"]) * M, (p.get("layer") or "").rsplit("$", 1)[-1]) for p in paths]  # once: 60,000 paths
-    ict = {lay for r in legend for pr, lay in prects if r["cell"].contains(pr)}
+    ict = {lay for r in legend for pr, lay in prects if holds(r["cell"], pr)}
     blobs = ict_blobs(paths, M, ict - {""}, skip)
-    bath_syms = [b for r in legend if r.get("bath") for b in blob_syms(r, paths, M, skip)]
+    bath_syms = [b for r in legend if r.get("bath") for b in blob_syms(r, paths, M, skip, prects)]
     leg = collections.Counter()
     for r in legend:  # shown beside the counts for reference only
         if r["item"] and r["qty"] is not None:
