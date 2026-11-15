@@ -91,16 +91,26 @@ def start():
     return jsonify(job=job)
 
 
+def room_table(d):
+    return {n: dict(c) for n, c in d["rooms"].items() if not n.startswith("GUEST ROOM NO.")}
+
+
+def room_names(d):
+    """Rooms a symbol can be moved to: the drawing's own room names, the ones found, and COMMON AREA."""
+    return sorted({l[0] for l in d["ctx"]["labels"]} | set(room_table(d)) | {"COMMON AREA"})
+
+
 def check_view(drawings):
     """What the check screen needs: every counted symbol and every unexplained mark, in sheet coordinates."""
     out = []
     for i, d in enumerate(drawings):
         n = len(d["syms"])
-        pts = [dict(id=k, item=s.item, x=round(s.x, 1), y=round(s.y, 1)) for k, s in enumerate(d["syms"])]
+        pts = [dict(id=k, item=s.item, x=round(s.x, 1), y=round(s.y, 1), room=d["place"].get(tally.skey(s), "")) for k, s in enumerate(d["syms"])]
         pts += [dict(id=n + k, item=tally.BATH, x=round(s.x, 1), y=round(s.y, 1)) for k, s in enumerate(d["bsyms"])]
         out.append(dict(i=i, file=os.path.basename(d["path"]), floors=[tally.floor_name(k) for k in d["keys"]], w=d["size"][0],
                         h=d["size"][1], syms=pts, lost=[[round(x, 1), round(y, 1)] for x, y in d["lost"]],
-                        items=dict(d["items"], **({tally.BATH: d["bath"]} if d["bath"] else {})), flags=d["flags"]))
+                        items=dict(d["items"], **({tally.BATH: d["bath"]} if d["bath"] else {})), flags=d["flags"],
+                        rooms=room_table(d), names=room_names(d)))
     return out
 
 
@@ -113,6 +123,23 @@ def status(job):
                    items=list(tally.ITEMS) + [tally.BATH],
                    result=r and dict(r, out=os.path.basename(r["out"]), pdf=os.path.basename(r["pdf"]),
                                      review_xlsx=os.path.basename(r["review_xlsx"])))
+
+
+@app.post("/api/job/<job>/recount")
+def recount_one(job):
+    """Counts, rooms and the room of every symbol for one drawing with the user's changes so far (nothing is stored)."""
+    j = JOBS.get(job) or abort(404)
+    j.get("stage") == "check" or abort(409)
+    body = request.get_json(silent=True) or {}
+    i = int(body.get("i", -1))
+    0 <= i < len(j["drawings"]) or abort(404)
+    d, e = j["drawings"][i], body.get("edit", {})
+    r = tally.recount(d, e.get("remove", []), [tuple(a) for a in e.get("add", [])], [], e.get("move", {}))
+    n = len(d["syms"])
+    adds = [a for a in e.get("add", []) if a[0] in tally.ITEMS]
+    placed = [r["place"].get(tally.skey(tally.Sym("", a[0], float(a[1]), float(a[2]), 0)), "") for a in adds]
+    return jsonify(orig={k: r["place"].get(tally.skey(s), "") for k, s in enumerate(d["syms"])}, added=placed,
+                   rooms=room_table(r), names=room_names(r), items=dict(r["items"], **({tally.BATH: r["bath"]} if r["bath"] else {})))
 
 
 @app.get("/api/job/<job>/page/<int:i>.png")
@@ -138,14 +165,15 @@ def confirm(job):
     done, bad = [], []
     for i, d in enumerate(j["drawings"]):
         e = edits.get(str(i), {})
-        add = [(str(it), float(x), float(y)) for it, x, y in e.get("add", [])]
+        add = [(str(a[0]), float(a[1]), float(a[2]), (a[3] if len(a) > 3 else None)) for a in e.get("add", [])]
         ign = [(float(x), float(y)) for x, y in e.get("ignored", [])]
         left = [m for m in d["lost"] if not any(abs(m[0] - x) < 1 and abs(m[1] - y) < 1 for x, y in ign)
-                and not any(abs(m[0] - x) <= 30 and abs(m[1] - y) <= 30 for _, x, y in add)]
+                and not any(abs(m[0] - a[1]) <= 30 and abs(m[1] - a[2]) <= 30 for a in add)]
         if left:
             bad.append(f"{os.path.basename(d['path'])}: {len(left)} unexplained mark{'s' if len(left) > 1 else ''} still to look at")
             continue
-        done.append(tally.recount(d, e.get("remove", []), add, ign) if (e.get("remove") or add or ign) else d)
+        mv = e.get("move", {})
+        done.append(tally.recount(d, e.get("remove", []), add, ign, mv) if (e.get("remove") or add or ign or mv) else d)
     if bad:
         return jsonify(error="Not signed off yet. " + "; ".join(bad)), 400
     j["stage"] = "write"

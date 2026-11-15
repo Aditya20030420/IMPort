@@ -410,19 +410,36 @@ def room_labels(lines, known=()):
     return out
 
 
+BLACKROOM = re.compile(r"\b(LOBBY|LOBY|ROOM|OFFICE|STORE|HALL|AREA|KITCHEN|TOILETS?|WASHROOM|STAIRCASE|LIFT|SHAFT|DUCT|CORRIDOR|PASSAGE"
+                       r"|OUTDOOR|GARDEN|LAWN|TERRACE|BALCONY|GYM|SPA|POOL|PANTRY|LAUNDRY|FOYER|RECEPTION)\b")
+BLACKSKIP = re.compile(r"GUEST ROOM|\bKG\b|\d{3,}\s*[Xx]\s*\d{3,}|\bNOTE\b|\bFOR\b|\bMEP\b|\bABOVE\b|\bBELOW\b")  # guest rooms have their own logic
 # a Wi-Fi point, TV or sign is never inside a toilet, and no outlet is in a stair, lift or shaft; an outdoor one is only in an outdoor area
-WET = re.compile(r"TOILET|WC$|WC |WASH ?ROOM|LAVATOR", re.I)
-SHAFT = re.compile(r"STAIR|LIFT|SHAFT|DUCT", re.I)  # no outlet of any kind is counted in these
+WET = re.compile(r"TOILET|WC$|WC |WASH ?ROOM|LAVATOR|ELE(C|CTRIC|CTRICAL)?\.? ?ROOM|ELECTRIC", re.I)  # no Wi-Fi, TV or sign in a toilet or an electrical room
+SHAFT = re.compile(r"STAIR|SHAFT|DUCT|LIFT(?!\s*LOB)", re.I)  # no outlet of any kind is counted in these (a lift lobby is a room)
 OUTDOORS = re.compile(r"TERRACE|GARDEN|LAWN|DECK|BALCON|OUTDOOR|PARKING|DRIVE ?WAY|GREEN|OPEN|COURT|POOL|PLAZA|ENTRANCE|PORCH|PATIO|LANDSCAPE|PODIUM|ROOF|LAKE|PATH", re.I)
 WALL_COST = 75  # pt added per wall between an outlet and a room name; ponytail: calibration knob
 FAR_FRAC = 0.20  # an outlet farther than this share of the sheet from every room name is in none of them; calibration knob
 
 
-def assign(syms, labels, guest, walls=None, glabels=None, far=None):
-    """-> rooms {name: Counter(item)}, guest room names, links [(x, y, tx, ty, item)], anchors {name: (x, y)}
+def skey(s):  # identity of a symbol: where it is and what it is
+    return (round(s.x, 1), round(s.y, 1), s.item)
+
+
+def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None):
+    """-> rooms {name: Counter(item)}, guest room names, links [(x, y, tx, ty, item)], anchors {name: (x, y)}, place {skey: room}
     glabels: [(room number, x, y)] for the "GUEST ROOM-8" labels the drawing carries; far: a distance (pt) beyond which an
-    outlet is not in any named room"""
-    rooms, links, anchors, gnames, rest = collections.defaultdict(collections.Counter), [], {}, [], syms
+    outlet is not in any named room; fixed: {skey: room} the user said, which is final"""
+    rooms, links, anchors, gnames, place = collections.defaultdict(collections.Counter), [], {}, [], {}
+    fixed = fixed or {}
+    for s in syms:  # a room the user chose is not guessed again
+        if skey(s) in fixed:
+            n = fixed[skey(s)]
+            rooms[n][s.item] += 1
+            anchors.setdefault(n, (s.x, s.y))
+            links.append((s.x, s.y, anchors[n][0], anchors[n][1], s.item))
+            place[skey(s)] = n
+    syms = [s for s in syms if skey(s) not in fixed]
+    rest = syms
     if guest:
         # guest-room outlets are one CAD block at one scale: the dominant size of each tag is the guest-room one
         dom = {t: collections.Counter(s.size for s in syms if s.tag == t).most_common(1)[0][0]
@@ -458,6 +475,7 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None):
             gnames = [name[i] for i in order]
             for i, s in enumerate(tel):
                 rooms[name[i]][s.item] += 1
+                place[skey(s)] = name[i]
                 anchors[name[i]] = (s.x, s.y)
             used = tel
             if tv:
@@ -468,6 +486,7 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None):
                 room_of_tv = {a: c % len(tel) for a, c in zip(ri, ci)}
                 for a, j in room_of_tv.items():
                     rooms[name[j]][tv[a].item] += 1
+                    place[skey(tv[a])] = name[j]
                     links.append((tv[a].x, tv[a].y, tel[j].x, tel[j].y, tv[a].item))
                 wap_in = []
                 for w in wap:
@@ -476,6 +495,7 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None):
                         continue  # not at a bedroom TV: handled like any other outlet
                     wap_in.append(w)
                     rooms[name[room_of_tv[a]]][w.item] += 1
+                    place[skey(w)] = name[room_of_tv[a]]
                     links.append((w.x, w.y, tel[room_of_tv[a]].x, tel[room_of_tv[a]].y, w.item))
                 # co-ax (found by shape) feeds a TV: one per TV, matched globally for the same back-to-back reason
                 # ponytail: a guest-floor co-ax away from any TV (corridor) still goes to the nearest TV's room
@@ -487,6 +507,7 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None):
                     for i, j in zip(*linear_sum_assignment(np.hstack([D] * -(-len(cx) // len(tvs))))):
                         r = room_of_tv[tvs[j % len(tvs)]]
                         rooms[name[r]][cx[i].item] += 1
+                        place[skey(cx[i])] = name[r]
                         links.append((cx[i].x, cx[i].y, tel[r].x, tel[r].y, cx[i].item))
                 used = tel + [tv[a] for a in room_of_tv] + wap_in + cx
             ids = set(map(id, used))
@@ -510,9 +531,10 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None):
         else:
             n, tx, ty = "GENERAL", s.x, s.y
         rooms[n][s.item] += 1
+        place[skey(s)] = n
         anchors.setdefault(n, (tx, ty))
         links.append((s.x, s.y, tx, ty, s.item))
-    return rooms, gnames, links, anchors
+    return rooms, gnames, links, anchors, place
 
 
 def floor_from_sheet(spans, known):
@@ -679,6 +701,13 @@ def read_drawing(path, known=None, force=None):
     keys = force or floor_keys(title or "") or floor_keys(os.path.basename(path)) or floor_from_sheet(spans, known)
     legend, box = read_legend(words, spans)
     sig_item = {r["sig"]: r["item"] for r in legend if r["sig"] and r["item"]}
+    # Black text names rooms too (GUEST LIFT LOBBY, YOGA / OUTDOOR, ELE.ROOM): drawings write some rooms in black and
+    # only the others in grey. Only text that names a kind of space counts, so dimensions, notes and equipment tags don't.
+    for t, r, sz, c in spans:
+        u = t.strip().upper()
+        if (not gray(c) and sz >= 4.5 and BLACKROOM.search(u) and not BLACKSKIP.search(u) and not FURNITURE.search(u)
+                and not has(box, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2) and r.x0 < (tb_x or 1e9)):
+            lines.append((t.strip(), r, sz))
     by_text = collections.defaultdict(set)
     for (t, _), it in sig_item.items():
         by_text[t].add(it)
@@ -738,7 +767,8 @@ def summarize(d, seen=None):
     plan = collections.Counter(s.item for s in syms)
     items = {it: plan[it] for it in ITEMS if plan[it]}
     guest = "In-Room WiFi" in items
-    rooms, gnames, links, anchors = assign(syms, ctx["labels"], guest, ctx["walls"], ctx["glabels"], far=ctx["far"])
+    rooms, gnames, links, anchors, place = assign(syms, ctx["labels"], guest, ctx["walls"], ctx["glabels"], far=ctx["far"],
+                                                  fixed=d.get("fixed"))
     flags = []
     for it in items:
         tc, sc = seen.get(it, (0, 0))
@@ -760,22 +790,28 @@ def summarize(d, seen=None):
         flags.append(f"{len(d['lost'])} ICT marks on the plan are not part of any symbol IMPort recognised, so they are not counted "
                      f"(near {where}{', ...' if len(d['lost']) > 6 else ''}). Look at them on the drawing.")
     return dict(bath=bath, marks=[(s.x, s.y) for s in syms] + [(b.x, b.y) for b in bath_syms], plan=plan, items=items, rooms=rooms,
-                gnames=gnames, bedside=bedside, links=links, anchors=anchors, flags=flags)
+                gnames=gnames, bedside=bedside, links=links, anchors=anchors, place=place, flags=flags)
 
 
-def recount(d, remove=(), add=(), resolved=()):
+def recount(d, remove=(), add=(), resolved=(), move=None):
     """Apply the user's corrections from the check screen: remove = ids of symbols counted by mistake (indexes into
     d['syms'], bathroom phones numbered after them), add = (item, x, y) of symbols IMPort missed, resolved = every unexplained mark
     the user has looked at. Returns the drawing with its counts rebuilt, and a record of what was changed by hand."""
     remove, n = set(remove), len(d["syms"])
     kept = [s for i, s in enumerate(d["syms"]) if i not in remove]
     bkept = [s for i, s in enumerate(d["bsyms"]) if n + i not in remove]
-    extra = [Sym("", it, float(x), float(y), 0) for it, x, y in add if it in ITEMS]
-    bextra = [Sym("", None, float(x), float(y), 0) for it, x, y in add if it == BATH]
+    add = [(a + (None,))[:4] for a in add]  # (item, x, y, room the user picked or None)
+    extra = [Sym("", it, float(x), float(y), 0) for it, x, y, _ in add if it in ITEMS]
+    bextra = [Sym("", None, float(x), float(y), 0) for it, x, y, _ in add if it == BATH]
     changes = [("Removed", s.item or BATH, s.x, s.y) for i, s in enumerate(d["syms"]) if i in remove] + \
               [("Removed", BATH, s.x, s.y) for i, s in enumerate(d["bsyms"]) if n + i in remove] + \
-              [("Added", it, float(x), float(y)) for it, x, y in add if it in ITEMS or it == BATH]
-    e = dict(d, syms=kept + extra, bsyms=bkept + bextra, lost=[], ignored=[(float(x), float(y)) for x, y in resolved])
+              [("Added", it, float(x), float(y)) for it, x, y, _ in add if it in ITEMS or it == BATH]
+    fixed = {skey(d["syms"][int(i)]): str(r).strip().upper() for i, r in (move or {}).items()
+             if int(i) < n and int(i) not in remove and str(r).strip()}
+    fixed.update({skey(s): str(r).strip().upper() for s, (it, x, y, r) in zip(extra, [a for a in add if a[0] in ITEMS]) if r})
+    for i, r in fixed.items():
+        changes.append(("Room set to " + r, i[2], i[0], i[1]))
+    e = dict(d, syms=kept + extra, bsyms=bkept + bextra, lost=[], ignored=[(float(x), float(y)) for x, y in resolved], fixed=fixed)
     e.update(summarize(e))
     e["changes"] = changes
     return e

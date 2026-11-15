@@ -265,13 +265,13 @@ syms = [P("TEL", "Telephone", 100, 110), P("TEL", "Telephone", 100, 210), P("TEL
         P("WAP", "In-Room WiFi", 85, 125), P("WAP", "In-Room WiFi", 85, 225), P("WAP", "In-Room WiFi", 85, 325)]
 glab = [(3, 100, 300), (1, 100, 100), (2, 100, 200)]
 lab = [("GYM 76.8M\u00b2", R(650, 720, 760, 740), 10, True)]
-rooms, gnames, links, anchors = tally.assign(syms, lab, True, None, glab, far=300)
+rooms, gnames, links, anchors, _ = tally.assign(syms, lab, True, None, glab, far=300)
 assert gnames == ["GUEST ROOM NO. 01", "GUEST ROOM NO. 02", "GUEST ROOM NO. 03"]           # the drawing's own numbers
 assert all(rooms[g]["Telephone"] == 1 and rooms[g]["IPTV"] == 1 and rooms[g]["In-Room WiFi"] == 1 for g in gnames)
 assert rooms["GYM 76.8M\u00b2"]["IPTV"] == 1 and rooms["GYM 76.8M\u00b2"]["Telephone"] == 1   # the gym's TV and phone stay in the gym
 assert rooms["COMMON AREA"]["Telephone"] == 1                                                    # a phone far from every room name
 # equal counts of phones and labelled rooms keep the old way (rooms numbered clockwise from the phones)
-rooms2, g2, _, _ = tally.assign(syms[:3] + syms[5:8] + syms[9:], [], True, None, [(5, 0, 0), (6, 0, 0), (7, 0, 0)])
+rooms2, g2, _, _, _ = tally.assign(syms[:3] + syms[5:8] + syms[9:], [], True, None, [(5, 0, 0), (6, 0, 0), (7, 0, 0)])
 assert g2 == ["GUEST ROOM NO. 01", "GUEST ROOM NO. 02", "GUEST ROOM NO. 03"]
 print("level 3 rules ok")
 
@@ -305,3 +305,18 @@ assert [c[0] for c in e0["changes"]] == ["Removed", "Added", "Added"] and not an
 d0["syms"].append(S("", "Outdoor WiFi", 90, 90, 0)); d0.update(tally.summarize(d0))
 assert d0["rooms"]["COMMON AREA"]["Outdoor WiFi"] == 1                                   # outdoor only in an outdoor area
 print("check screen ok")
+
+# black room labels
+assert tally.BLACKROOM.search("GUEST LIFT LOBBY") and not tally.SHAFT.search("GUEST LIFT LOBBY") and tally.SHAFT.search("GUEST LIFT")
+assert tally.BLACKROOM.search("YOGA / OUTDOOR LANDSCAPED AREA") and tally.BLACKSKIP.search("GUEST ROOM-3") and tally.BLACKSKIP.search("1632 KG")
+assert tally.WET.search("ELE.ROOM") and tally.WET.search("ELEC.ROOM") and not tally.WET.search("LOBBY")
+print("black labels ok")
+
+# rooms the user picks are final, and every symbol says which room it is in
+assert d0["place"][tally.skey(d0["syms"][0])] == "LOBBY"
+e1 = tally.recount(d0, move={0: "support pantry"})
+assert e1["rooms"]["SUPPORT PANTRY"]["Data"] == 1 and e1["place"][tally.skey(d0["syms"][0])] == "SUPPORT PANTRY"
+assert any(c[0].startswith("Room set to") for c in e1["changes"])
+e2 = tally.recount(d0, add=[("Telephone", 5, 5, "gym")])
+assert e2["rooms"]["GYM"]["Telephone"] == 1
+print("rooms by hand ok")

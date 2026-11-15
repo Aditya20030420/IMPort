@@ -393,6 +393,9 @@ td.chg{background:rgba(245,158,11,.07)}
 .chk__marks li.done{opacity:.6}
 .chk__marks .select{min-height:34px}
 .chk__flags{font-size:13px;color:var(--warn);background:var(--warn-bg);border:1px solid #f7d3b0;border-radius:10px;padding:8px 12px;margin:0;list-style:none;display:grid;gap:4px}
+.chk__sel{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line-2);border-radius:10px;font-size:14px}
+.chk__sel label{display:flex;gap:6px;align-items:center}
+.chk__stage circle.sel{stroke-width:6;fill:rgba(251,191,36,.35)}
 .chk__go{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 @media (max-width:860px){.chk{grid-template-columns:1fr}.chk__list{max-height:none;grid-auto-flow:column;overflow-x:auto}}
 .dark .chk__item[aria-current="true"]{background:rgba(251,191,36,.12)}
@@ -525,11 +528,13 @@ td.chg{background:rgba(245,158,11,.07)}
         <div class="chk__tools" id="chkTools" role="group" aria-label="What a click on the plan does"></div>
         <div class="chk__sum num" id="chkSum"></div>
         <ul class="chk__flags" id="chkFlags" hidden></ul>
+        <div class="chk__sel" id="chkSel"></div>
         <div class="chk__tools"><span class="lbl">Zoom</span>
           <button class="chip" type="button" id="zOut" aria-label="Zoom out">-</button><span class="num" id="zVal"></span>
           <button class="chip" type="button" id="zIn" aria-label="Zoom in">+</button></div>
         <div class="chk__view" id="chkView"><div class="chk__stage" id="chkStage"><img id="chkImg" alt="Drawing" draggable="false"><svg id="chkSvg" aria-label="Counted symbols"></svg></div></div>
         <ul class="chk__marks" id="chkMarks"></ul>
+        <div class="tablewrap"><table class="rooms" id="chkRooms" aria-label="Rooms and what is counted in each"></table></div>
       </div>
     </div>
     <div class="chk__go">
@@ -770,7 +775,7 @@ async function poll(id) {
   } catch (e) { history.replaceState(null, "", location.pathname); view("setup"); showErr(e.message); }
 }
 
-/* ---------- check: confirm or fix the counts before anything is written ---------- */
+/* ---------- check: confirm or fix the counts and rooms before anything is written ---------- */
 const COLORS = {"Data": "#2563eb", "Telephone": "#16a34a", "In-Room WiFi": "#9333ea", "Indoor WiFi": "#ea580c", "Outdoor WiFi": "#dc2626",
   "IPTV": "#0d9488", "CO-AX": "#92400e", "Digital Signage": "#be185d", "Bathroom telephone": "#0891b2"};
 const NICE = {"In-Room WiFi": "In-room Wi-Fi", "Indoor WiFi": "Indoor Wi-Fi", "Outdoor WiFi": "Outdoor Wi-Fi", "CO-AX": "Co-ax", "Digital Signage": "Signage"};
@@ -778,33 +783,42 @@ const nice = k => NICE[k] || k;
 let chk = null;
 
 function showCheck(j) {
-  chk = {job, items: j.items, ds: j.check, ed: {}, cur: 0, tool: "", zoom: 0.6};
-  chk.ds.forEach(d => { chk.ed[d.i] = {remove: new Set(), add: [], ignored: []}; });
+  chk = {job, items: j.items, ds: j.check, ed: {}, live: {}, cur: 0, tool: "", zoom: 0.6, sel: null};
+  chk.ds.forEach(d => { chk.ed[d.i] = {remove: new Set(), add: [], ignored: [], move: {}}; });
   const first = chk.ds.findIndex(d => d.lost.length);
   chk.cur = first < 0 ? 0 : first;
   $("#chkTools").innerHTML = `<span class="lbl">A click on the plan:</span>` +
-    [["", "Selects (remove a wrong circle)"], ...chk.items.map(k => [k, "Adds " + nice(k)])]
+    [["", "Selects a symbol"], ...chk.items.map(k => [k, "Adds " + nice(k)])]
       .map(([k, l]) => `<button class="chip" type="button" data-tool="${esc(k)}" aria-pressed="${k === ""}">${esc(l)}</button>`).join("");
   $("#chkErr").hidden = true;
   view("check"); drawCheck();
 }
 const remaining = d => d.lost.filter(m => !isSettled(d, m)).length;
-const isSettled = (d, m) => { const e = chk.ed[d.i]; return e.ignored.some(([x, y]) => x === m[0] && y === m[1]) || e.add.some(([, x, y]) => Math.abs(x - m[0]) <= 30 && Math.abs(y - m[1]) <= 30); };
-const edited = d => { const e = chk.ed[d.i]; return e.remove.size + e.add.length + e.ignored.length; };
+const isSettled = (d, m) => { const e = chk.ed[d.i]; return e.ignored.some(([x, y]) => x === m[0] && y === m[1]) || e.add.some(a => Math.abs(a[1] - m[0]) <= 30 && Math.abs(a[2] - m[1]) <= 30); };
+const edited = d => { const e = chk.ed[d.i]; return e.remove.size + e.add.length + e.ignored.length + Object.keys(e.move).length; };
+const bodyOf = d => { const e = chk.ed[d.i]; return {i: d.i, edit: {remove: [...e.remove], add: e.add, move: e.move}}; };
+
+/* every change asks the server for the new counts and rooms of this drawing, so what is shown is exactly what will be written */
+async function refresh() {
+  const d = chk.ds[chk.cur];
+  try {
+    const r = await fetch(`/api/job/${chk.job}/recount`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(bodyOf(d))});
+    if (r.ok) chk.live[d.i] = await r.json();
+  } catch (e) {}
+  drawCheck();
+}
+const roomOf = (d, s) => { const L = chk.live[d.i]; return L ? (L.orig[s.id] ?? s.room) : s.room; };
+const roomOfAdded = (d, k) => { const L = chk.live[d.i]; return (L && L.added[k]) || chk.ed[d.i].add[k][3] || ""; };
 
 function drawCheck() {
-  const d = chk.ds[chk.cur], e = chk.ed[d.i];
+  const d = chk.ds[chk.cur], e = chk.ed[d.i], L = chk.live[d.i];
   $("#chkList").innerHTML = chk.ds.map((x, i) => {
     const n = remaining(x), ch = edited(x);
     const st = n ? `<span class="st-look">${n} mark${n > 1 ? "s" : ""} to look at</span>` : ch ? `<span class="st-edit">${ch} hand change${ch > 1 ? "s" : ""}</span>` : `<span class="st-ok">Nothing to settle</span>`;
     return `<button class="chk__item" type="button" data-d="${i}" aria-current="${i === chk.cur}"><b>${esc(x.file)}</b><small>${esc(x.floors.join(", "))}</small><small>${st}</small></button>`;
   }).join("");
   document.querySelectorAll("#chkTools .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.tool === chk.tool));
-  // live counts: what IMPort found, with the hand changes applied
-  const cnt = {};
-  d.syms.forEach(s => { if (!e.remove.has(s.id)) cnt[s.item] = (cnt[s.item] || 0) + 1; });
-  e.add.forEach(([it]) => cnt[it] = (cnt[it] || 0) + 1);
-  const was = {}; d.syms.forEach(s => was[s.item] = (was[s.item] || 0) + 1);
+  const cnt = L ? L.items : d.items, was = d.items;
   const keys = [...new Set([...Object.keys(was), ...Object.keys(cnt)])].sort((a, b) => chk.items.indexOf(a) - chk.items.indexOf(b));
   $("#chkSum").innerHTML = keys.map(k => `<span class="${(cnt[k] || 0) !== (was[k] || 0) ? "chg" : ""}">${esc(nice(k))} <b>${cnt[k] || 0}</b>${(cnt[k] || 0) !== (was[k] || 0) ? ` (was ${was[k] || 0})` : ""}</span>`).join("");
   const fl = $("#chkFlags"); fl.hidden = !d.flags.length; fl.innerHTML = d.flags.map(f => `<li>${esc(f)}</li>`).join("");
@@ -814,10 +828,31 @@ function drawCheck() {
   const img = $("#chkImg"); const src = `/api/job/${chk.job}/page/${d.i}.png`;
   if (!img.src.endsWith(src)) img.src = src;
   const svg = $("#chkSvg"); svg.setAttribute("viewBox", `0 0 ${d.w} ${d.h}`);
-  const R = 11;
+  const R = 11, sel = chk.sel;
+  const isSel = (kind, id) => sel && sel.kind === kind && sel.id === id;
   svg.innerHTML = d.lost.map(m => `<rect class="lost${isSettled(d, m) ? " done" : ""}" x="${m[0] - 22}" y="${m[1] - 22}" width="44" height="44" rx="4"/>`).join("") +
-    d.syms.map(s => `<circle class="pt${e.remove.has(s.id) ? " gone" : ""}" data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${R}" stroke="${COLORS[s.item] || "#000"}"><title>${esc(nice(s.item))}${e.remove.has(s.id) ? " (removed, click to bring back)" : ""}</title></circle>`).join("") +
-    e.add.map(([it, x, y], k) => `<circle class="pt added" data-add="${k}" cx="${x}" cy="${y}" r="${R}" stroke="${COLORS[it] || "#000"}" stroke-dasharray="2 2"><title>${esc(nice(it))} added by you (click to undo)</title></circle>`).join("");
+    d.syms.map(s => `<circle class="pt${e.remove.has(s.id) ? " gone" : ""}${isSel("o", s.id) ? " sel" : ""}" data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${R}" stroke="${COLORS[s.item] || "#000"}"><title>${esc(nice(s.item))} in ${esc(roomOf(d, s) || "no room")}</title></circle>`).join("") +
+    e.add.map(([it, x, y], k) => `<circle class="pt added${isSel("a", k) ? " sel" : ""}" data-add="${k}" cx="${x}" cy="${y}" r="${R}" stroke="${COLORS[it] || "#000"}" stroke-dasharray="2 2"><title>${esc(nice(it))} added by you in ${esc(roomOfAdded(d, k) || "no room")}</title></circle>`).join("");
+  // the selected symbol: which room it is in, change it, or remove it
+  const names = (L ? L.names : d.names) || [];
+  const panel = $("#chkSel");
+  if (sel) {
+    const isO = sel.kind === "o", s = isO ? d.syms[sel.id] : null, it = isO ? s.item : e.add[sel.id][0];
+    const room = isO ? roomOf(d, s) : roomOfAdded(d, sel.id), gone = isO && e.remove.has(sel.id), bath = it === "Bathroom telephone";
+    panel.hidden = false;
+    panel.innerHTML = `<b style="color:${COLORS[it] || "inherit"}">${esc(nice(it))}</b>
+      ${bath ? "<span>Bathroom phones are not listed by room.</span>" : `<label>Room <select class="select" id="selRoom">${[...new Set([room, ...names].filter(Boolean))].map(n => `<option ${n === room ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label> <input class="input" id="selNew" placeholder="or type a room name" size="22" aria-label="Another room name"><button class="btn btn--line" type="button" id="selSet">Set room</button>`}
+      ${isO ? `<button class="btn btn--line" type="button" id="selRm">${gone ? "Bring it back" : "Remove it"}</button>` : `<button class="btn btn--line" type="button" id="selRm">Undo this addition</button>`}
+      <button class="btn btn--line" type="button" id="selX">Close</button>`;
+  } else {
+    panel.hidden = false;
+    panel.innerHTML = `<span class="help" style="margin:0">Click a circle to see which room IMPort put it in. You can change the room or remove it. With an "Adds" button picked, click the plan to add a missed symbol.</span>`;
+  }
+  // rooms of this drawing and what is counted in each
+  const rooms = L ? L.rooms : d.rooms;
+  const cols = chk.items.filter(k => Object.values(rooms).some(c => c[k]));
+  $("#chkRooms").innerHTML = `<thead><tr><th>Room</th>${cols.map(k => `<th class="n">${esc(nice(k))}</th>`).join("")}</tr></thead><tbody>` +
+    Object.entries(rooms).sort().map(([n, c]) => `<tr><td>${esc(n)}</td>${cols.map(k => `<td class="n ${c[k] ? "" : "zero"}">${c[k] || "–"}</td>`).join("")}</tr>`).join("") + "</tbody>";
   $("#chkMarks").innerHTML = d.lost.map((m, k) => {
     const done = isSettled(d, m);
     return `<li class="${done ? "done" : ""}"><span>Unreadable mark near (${Math.round(m[0])}, ${Math.round(m[1])})</span>
@@ -829,21 +864,41 @@ function drawCheck() {
   }).join("");
   const open = chk.ds.reduce((s, x) => s + remaining(x), 0);
   $("#chkGo").disabled = open > 0;
-  $("#chkHint").textContent = open ? `${open} unreadable mark${open > 1 ? "s" : ""} still to settle (amber boxes). The Excel can't be built until each is counted or marked as not a symbol.` : "Everything is settled. The Excel is built from exactly what you see here.";
+  $("#chkHint").textContent = open ? `${open} unreadable mark${open > 1 ? "s" : ""} still to settle (amber boxes). The Excel can't be built until each is counted or marked as not a symbol.` : "Everything is settled. The Excel is built from exactly the counts and rooms you see here.";
 }
-$("#chkList").onclick = e => { const b = e.target.closest("[data-d]"); if (b) { chk.cur = +b.dataset.d; drawCheck(); $("#chkView").scrollTo(0, 0); } };
+$("#chkList").onclick = e => { const b = e.target.closest("[data-d]"); if (b) { chk.cur = +b.dataset.d; chk.sel = null; drawCheck(); $("#chkView").scrollTo(0, 0); if (edited(chk.ds[chk.cur]) && !chk.live[chk.cur]) refresh(); } };
 $("#chkTools").onclick = e => { const b = e.target.closest("[data-tool]"); if (b) { chk.tool = b.dataset.tool; drawCheck(); } };
 $("#zIn").onclick = () => { chk.zoom = Math.min(2, chk.zoom * 1.25); drawCheck(); };
 $("#zOut").onclick = () => { chk.zoom = Math.max(0.15, chk.zoom / 1.25); drawCheck(); };
 $("#chkSvg").onclick = e => {
   const d = chk.ds[chk.cur], ed = chk.ed[d.i], c = e.target.closest("circle");
-  if (c && c.dataset.add !== undefined) ed.add.splice(+c.dataset.add, 1);
-  else if (c) { const id = +c.dataset.id; ed.remove.has(id) ? ed.remove.delete(id) : ed.remove.add(id); }
-  else if (chk.tool) {
-    const r = $("#chkStage").getBoundingClientRect();
-    ed.add.push([chk.tool, Math.round((e.clientX - r.left) / chk.zoom * 10) / 10, Math.round((e.clientY - r.top) / chk.zoom * 10) / 10]);
-  } else return;
-  drawCheck();
+  if (c) { chk.sel = c.dataset.add !== undefined ? {kind: "a", id: +c.dataset.add} : {kind: "o", id: +c.dataset.id}; drawCheck(); if (!chk.live[d.i]) refresh(); return; }
+  if (!chk.tool) { chk.sel = null; drawCheck(); return; }
+  const r = $("#chkStage").getBoundingClientRect();
+  ed.add.push([chk.tool, Math.round((e.clientX - r.left) / chk.zoom * 10) / 10, Math.round((e.clientY - r.top) / chk.zoom * 10) / 10]);
+  chk.sel = {kind: "a", id: ed.add.length - 1};
+  refresh();
+};
+$("#chkSel").onclick = e => {
+  const d = chk.ds[chk.cur], ed = chk.ed[d.i], sel = chk.sel, b = e.target.closest("button"); if (!b || !sel) return;
+  if (b.id === "selX") { chk.sel = null; drawCheck(); return; }
+  if (b.id === "selSet") {
+    const room = $("#selNew").value.trim(); if (!room) return;
+    if (sel.kind === "o") ed.move[sel.id] = room; else ed.add[sel.id][3] = room;
+    refresh(); return;
+  }
+  if (b.id === "selRm") {
+    if (sel.kind === "o") ed.remove.has(sel.id) ? ed.remove.delete(sel.id) : ed.remove.add(sel.id);
+    else { ed.add.splice(sel.id, 1); chk.sel = null; }
+    refresh();
+  }
+};
+$("#chkSel").onchange = e => {
+  if (e.target.id !== "selRoom" || !chk.sel) return;
+  const d = chk.ds[chk.cur], ed = chk.ed[d.i], sel = chk.sel;
+  let room = e.target.value;
+  if (sel.kind === "o") ed.move[sel.id] = room; else ed.add[sel.id][3] = room;
+  refresh();
 };
 $("#chkMarks").onclick = e => {
   const d = chk.ds[chk.cur], ed = chk.ed[d.i], b = e.target.closest("button"); if (!b) return;
@@ -851,11 +906,11 @@ $("#chkMarks").onclick = e => {
   if (b.dataset.show !== undefined) { const v = $("#chkView"); v.scrollTo(m[0] * chk.zoom - v.clientWidth / 2, m[1] * chk.zoom - v.clientHeight / 2); return; }
   if (b.dataset.addm !== undefined) ed.add.push([e.currentTarget.querySelector(`[data-as="${k}"]`).value, m[0], m[1]]);
   else ed.ignored.push([m[0], m[1]]);
-  drawCheck();
+  refresh();
 };
 $("#chkGo").onclick = async () => {
   const edits = {};
-  chk.ds.forEach(d => { const e = chk.ed[d.i]; if (edited(d)) edits[d.i] = {remove: [...e.remove], add: e.add, ignored: e.ignored}; });
+  chk.ds.forEach(d => { const e = chk.ed[d.i]; if (edited(d)) edits[d.i] = {remove: [...e.remove], add: e.add, ignored: e.ignored, move: e.move}; });
   $("#chkGo").disabled = true;
   try {
     const r = await fetch(`/api/job/${chk.job}/confirm`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({edits})});
