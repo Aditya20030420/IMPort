@@ -244,3 +244,33 @@ rv = []
 tally.prepare([dict(path="a/GF.pdf", keys=[0], gnames=[]), dict(path="a/LOWER GF.pdf", keys=[0], gnames=[])], {"floors": {}, "cons": {}}, rv)
 assert len(rv) == 1 and "GF.pdf and LOWER GF.pdf" in rv[0][7]
 print("duplicate floors ok")
+
+# --- Level 3 drawing: "LEVEL 3", the "Inroom" spelling, bathroom phones, guest rooms read from their labels ---
+assert tally.floor_keys("LEVEL 3 ICT") == [3] and tally.floor_keys("LEVEL 03") == [3] and tally.floor_keys("LVL +127.00M") == []
+rw = [(R(100, 10, 160, 22), "Symbol"), (R(200, 10, 280, 22), "Description"), (R(300, 10, 330, 22), "Qty."),
+      (R(200, 50, 260, 62), "TELEPHONE"), (R(310, 50, 330, 62), "15"),
+      (R(200, 90, 260, 102), "BATH"), (R(262, 90, 270, 102), "-"), (R(272, 90, 330, 102), "TELEPHONE"), (R(310, 90, 330, 102), "08"),
+      (R(200, 130, 240, 142), "RJ-45"), (R(242, 130, 290, 142), "Inroom"), (R(292, 130, 310, 142), "Wi-Fi"), (R(312, 130, 330, 142), "09")]
+rows, _ = tally.read_legend(rw, [])
+by = {r["desc"]: r for r in rows}
+assert by["TELEPHONE"]["item"] == "Telephone" and not by["TELEPHONE"]["bath"]
+assert [r for r in rows if r["bath"]][0]["qty"] == 8 and [r for r in rows if r["bath"]][0]["item"] is None
+assert [r for r in rows if "Inroom" in r["desc"]][0]["item"] == "In-Room WiFi"
+
+Sym = tally.Sym
+P = lambda tag, item, x, y: Sym(tag, item, x, y, 1.0)
+syms = [P("TEL", "Telephone", 100, 110), P("TEL", "Telephone", 100, 210), P("TEL", "Telephone", 100, 310),   # three bedside phones
+        P("TEL", "Telephone", 100, 900), P("TEL", "Telephone", 700, 700),                                   # two corridor / gym phones
+        P("IPTV", "IPTV", 90, 120), P("IPTV", "IPTV", 90, 220), P("IPTV", "IPTV", 90, 320), P("IPTV", "IPTV", 700, 740),  # last one: the gym TV
+        P("WAP", "In-Room WiFi", 85, 125), P("WAP", "In-Room WiFi", 85, 225), P("WAP", "In-Room WiFi", 85, 325)]
+glab = [(3, 100, 300), (1, 100, 100), (2, 100, 200)]
+lab = [("GYM 76.8M\u00b2", R(650, 720, 760, 740), 10, True)]
+rooms, gnames, links, anchors = tally.assign(syms, lab, True, None, glab, far=300)
+assert gnames == ["GUEST ROOM NO. 01", "GUEST ROOM NO. 02", "GUEST ROOM NO. 03"]           # the drawing's own numbers
+assert all(rooms[g]["Telephone"] == 1 and rooms[g]["IPTV"] == 1 and rooms[g]["In-Room WiFi"] == 1 for g in gnames)
+assert rooms["GYM 76.8M\u00b2"]["IPTV"] == 1 and rooms["GYM 76.8M\u00b2"]["Telephone"] == 1   # the gym's TV and phone stay in the gym
+assert rooms["COMMON AREA"]["Telephone"] == 1                                                    # a phone far from every room name
+# equal counts of phones and labelled rooms keep the old way (rooms numbered clockwise from the phones)
+rooms2, g2, _, _ = tally.assign(syms[:3] + syms[5:8] + syms[9:], [], True, None, [(5, 0, 0), (6, 0, 0), (7, 0, 0)])
+assert g2 == ["GUEST ROOM NO. 01", "GUEST ROOM NO. 02", "GUEST ROOM NO. 03"]
+print("level 3 rules ok")

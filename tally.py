@@ -25,7 +25,7 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.xl
 TAGS = {"D": "Data", "TEL": "Telephone", "WIFI": "Indoor WiFi", "DS": "Digital Signage", "IPTV": "IPTV", "WAP": "In-Room WiFi"}
 # item -> (legend keywords, floor-sheet col, consolidated col); first keyword hit wins, so specific ones go first
 ITEMS = {
-    "In-Room WiFi": (("in-room",), "E", "P"),
+    "In-Room WiFi": (("in-room", "inroom", "in room"), "E", "P"),
     "Indoor WiFi": (("indoor",), "F", "Q"),
     "Outdoor WiFi": (("outdoor",), "G", "R"),
     "Digital Signage": (("digital",), "J", "I"),
@@ -78,6 +78,7 @@ def floor_keys(s):
     k = [int(n) for n in re.findall(r"\b(\d+)\s*(?:ST|ND|RD|TH)\b", s)]
     k += [ORD.index(w[:3]) + 1 for w in re.findall(r"\b(FIRST|SECO?U?ND|THIRD|FOU?R?TH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\b", s)]
     k += [{"GF": 0, "FF": 1, "SF": 2, "TF": 3}[w] for w in re.findall(r"\b(GF|FF|SF|TF)\b", s)]
+    k += [int(n) for n in re.findall(r"\bLEVEL\s*0?(\d{1,2})\b", s)]  # "LEVEL 3 ICT" (not "LVL +127.00M", which is a height)
     return sorted(set(k))
 
 
@@ -162,7 +163,9 @@ def read_legend(words, spans):
             continue
         sig = next(((t, c) for t, rr, _, c in spans if t in TAGS and inband(rr) and xs <= rr.x0 < d.x0), None)
         item = next((it for it, (keys, _, _) in ITEMS.items() if any(k in desc.lower() for k in keys)), None)
-        rows.append(dict(desc=desc, qty=n, item=item, sig=sig, cell=fitz.Rect(xs, top, d.x0 - 5, bot)))
+        # "BATH - TELEPHONE 8" is counted on its own (Consolidated "Telephone for Bathroom"), not with the bedside phones
+        bath = bool(re.search(r"\bbath", desc, re.I) and re.search(r"phone|tel\b", desc, re.I))
+        rows.append(dict(desc=desc, qty=n, item=None if bath else item, sig=sig, cell=fitz.Rect(xs, top, d.x0 - 5, bot), bath=bath))
     box = fitz.Rect(xs, d.y0 - 150, q.x1 + 40 if q else right + 20, bot if nums else d.y1 + 50)
     return rows, box
 
@@ -381,6 +384,7 @@ def room_labels(lines, known=()):
         area = any(re.search(r"SQ\.?\s*M", t, re.I) for t, _ in ts)
         keep = [(t, z) for t, z in ts if not NOISE.match(t.strip().upper()) and re.search(r"[A-Za-z]", DIMS.sub(" ", t))]
         name = re.sub(r"\s+", " ", DIMS.sub(" ", " ".join(t for t, _ in keep))).strip(" -.:,").upper()
+        name = re.sub(r"(\d)M$", lambda m: m.group(1) + "M²", name)  # the small raised 2 of "4M²" is too small to be read as text
         if keep and is_known(name):
             named.append((name, r, max(z for _, z in keep), area))
         elif re.search(r"[A-Z]{3}", name) and len(name.split()) <= 7:  # longer is a drawing note, not a room
@@ -398,10 +402,13 @@ def room_labels(lines, known=()):
 
 
 WALL_COST = 75  # pt added per wall between an outlet and a room name; ponytail: calibration knob
+FAR_FRAC = 0.20  # an outlet farther than this share of the sheet from every room name is in none of them; calibration knob
 
 
-def assign(syms, labels, guest, walls=None):
-    """-> rooms {name: Counter(item)}, guest room names, links [(x, y, tx, ty, item)], anchors {name: (x, y)}"""
+def assign(syms, labels, guest, walls=None, glabels=None, far=None):
+    """-> rooms {name: Counter(item)}, guest room names, links [(x, y, tx, ty, item)], anchors {name: (x, y)}
+    glabels: [(room number, x, y)] for the "GUEST ROOM-8" labels the drawing carries; far: a distance (pt) beyond which an
+    outlet is not in any named room"""
     rooms, links, anchors, gnames, rest = collections.defaultdict(collections.Counter), [], {}, [], syms
     if guest:
         # guest-room outlets are one CAD block at one scale: the dominant size of each tag is the guest-room one
@@ -409,12 +416,32 @@ def assign(syms, labels, guest, walls=None):
                for t in ("TEL", "IPTV", "WAP") if any(s.tag == t for s in syms)}
         pick = lambda t: [s for s in syms if s.tag == t and s.size == dom.get(t)]
         tel, tv, wap = pick("TEL"), pick("IPTV"), pick("WAP")
-        if tel and len(tv) <= 2 * len(tel):
-            # number clockwise round the floor from the top-left room (IMPCE's order on the Ghaziabad sheets)
-            cx, cy = sum(s.x for s in tel) / len(tel), sum(s.y for s in tel) / len(tel)
-            start = math.atan2(min(s.y for s in tel) - cy, min(s.x for s in tel) - cx)
-            order = sorted(range(len(tel)), key=lambda i: (math.atan2(tel[i].y - cy, tel[i].x - cx) - start) % (2 * math.pi))
-            name = {i: f"GUEST ROOM NO. {n:02d}" for n, i in enumerate(order, 1)}
+        # More phones than labelled guest rooms means some phones are in corridors, lobbies or the gym. The labels then
+        # say which phones are bedside phones; the rest are treated like any other outlet.
+        by_label = bool(glabels) and 2 <= len(glabels) < len(tel) and len({g[0] for g in glabels}) == len(glabels)
+        lim = None
+        if by_label:
+            D = np.array([[math.hypot(g[1] - p.x, g[2] - p.y) for p in tel] for g in glabels])
+            ri, ci = linear_sum_assignment(D)
+            lim = max(60.0, 3 * float(np.median([D[i, j] for i, j in zip(ri, ci)])))
+            pairs = sorted((glabels[i][0], tel[j]) for i, j in zip(ri, ci) if D[i, j] <= lim)
+            by_label = len(pairs) >= 2
+            if by_label:
+                tel = [p for _, p in pairs]
+            if by_label and tv:  # only TVs near a bedside phone belong to a room; the gym's TV does not
+                near = [min(math.hypot(a.x - p.x, a.y - p.y) for p in tel) for a in tv]
+                lim = max(60.0, 3 * float(np.median(near)))
+                tv = [a for a, d in zip(tv, near) if d <= lim]
+        if by_label or (tel and len(tv) <= 2 * len(tel)):
+            if by_label:
+                name = {i: f"GUEST ROOM NO. {n:02d}" for i, (n, _) in enumerate(pairs)}
+                order = list(range(len(tel)))
+            else:
+                # number clockwise round the floor from the top-left room (IMPCE's order on the Ghaziabad sheets)
+                cx, cy = sum(s.x for s in tel) / len(tel), sum(s.y for s in tel) / len(tel)
+                start = math.atan2(min(s.y for s in tel) - cy, min(s.x for s in tel) - cx)
+                order = sorted(range(len(tel)), key=lambda i: (math.atan2(tel[i].y - cy, tel[i].x - cx) - start) % (2 * math.pi))
+                name = {i: f"GUEST ROOM NO. {n:02d}" for n, i in enumerate(order, 1)}
             gnames = [name[i] for i in order]
             for i, s in enumerate(tel):
                 rooms[name[i]][s.item] += 1
@@ -429,20 +456,26 @@ def assign(syms, labels, guest, walls=None):
                 for a, j in room_of_tv.items():
                     rooms[name[j]][tv[a].item] += 1
                     links.append((tv[a].x, tv[a].y, tel[j].x, tel[j].y, tv[a].item))
+                wap_in = []
                 for w in wap:
                     a = min(room_of_tv, key=lambda a: math.hypot(w.x - tv[a].x, w.y - tv[a].y))
+                    if by_label and math.hypot(w.x - tv[a].x, w.y - tv[a].y) > lim:
+                        continue  # not at a bedroom TV: handled like any other outlet
+                    wap_in.append(w)
                     rooms[name[room_of_tv[a]]][w.item] += 1
                     links.append((w.x, w.y, tel[room_of_tv[a]].x, tel[room_of_tv[a]].y, w.item))
                 # co-ax (found by shape) feeds a TV: one per TV, matched globally for the same back-to-back reason
                 # ponytail: a guest-floor co-ax away from any TV (corridor) still goes to the nearest TV's room
                 cx, tvs = [s for s in syms if s.item == "CO-AX"], list(room_of_tv)
+                if by_label:
+                    cx = [c for c in cx if min(math.hypot(c.x - tv[a].x, c.y - tv[a].y) for a in tvs) <= lim]
                 if cx:
                     D = np.array([[math.hypot(c.x - tv[a].x, c.y - tv[a].y) for a in tvs] for c in cx])
                     for i, j in zip(*linear_sum_assignment(np.hstack([D] * -(-len(cx) // len(tvs))))):
                         r = room_of_tv[tvs[j % len(tvs)]]
                         rooms[name[r]][cx[i].item] += 1
                         links.append((cx[i].x, cx[i].y, tel[r].x, tel[r].y, cx[i].item))
-                used = tel + tv + wap + cx
+                used = tel + [tv[a] for a in room_of_tv] + wap_in + cx
             ids = set(map(id, used))
             rest = [s for s in syms if id(s) not in ids]
     for s in rest:
@@ -454,6 +487,8 @@ def assign(syms, labels, guest, walls=None):
                                                                                 (l[1].y0 + l[1].y1) / 2) if walls else 0)
             n, r, _, _ = min(near, key=cost)
             tx, ty = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
+            if far and rdist(s.x, s.y, r) > far:  # corridors and open areas have no room name: don't borrow a far one
+                n, tx, ty = "COMMON AREA", s.x, s.y
         else:
             n, tx, ty = "GENERAL", s.x, s.y
         rooms[n][s.item] += 1
@@ -533,15 +568,22 @@ def read_drawing(path, known=None, force=None):
     by_text = collections.defaultdict(set)
     for (t, _), it in sig_item.items():
         by_text[t].add(it)
+    paths = page.get_cdrawings()
+    # grid lines are labelled with letters in circles (a circled "D" is not a Data point): four curves round a big letter
+    bubbles = []
+    for p in paths:
+        pr = fitz.Rect(p["rect"]) * M
+        if len(p["items"]) == 4 and all(i[0] == "c" for i in p["items"]) and 8 <= pr.width <= 40 and abs(pr.width - pr.height) < 2:
+            bubbles.append(pr)
+    in_bubble = lambda r: any(b.contains(fitz.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)) and (r.y1 - r.y0) >= 0.4 * b.height for b in bubbles)
     syms = []
     for t, r, sz, c in spans:
-        if t in TAGS and not gray(c) and not box.intersects(r) and r.x0 < (tb_x or 1e9):
+        if t in TAGS and not gray(c) and not box.intersects(r) and r.x0 < (tb_x or 1e9) and not (len(t) == 1 and in_bubble(r)):  # only single letters: a TEL tag in a round phone symbol is a real outlet
             it = sig_item.get((t, c)) or (next(iter(by_text[t])) if len(by_text[t]) == 1 else TAGS[t])
             syms.append(Sym(t, it, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, round(sz, 1)))
     # symbols with no text tag (co-ax), or whose tags aren't text on this sheet, are found by their shape
     found = collections.Counter(s.item for s in syms)
     shaped = [r for r in legend if r["item"] and r["qty"] != 0 and not found[r["item"]]]
-    paths = page.get_cdrawings()
     if shaped:
         syms += shape_syms(paths, M, shaped, lambda p: box.contains(p) or p.x >= (tb_x or 1e9))
     walls = Walls(paths, M)
@@ -556,7 +598,11 @@ def read_drawing(path, known=None, force=None):
     items = {it: leg[it] if it in untagged else plan[it] for it in ITEMS if it in leg or plan[it]}
     guest = "In-Room WiFi" in items
     labels = room_labels(lines, [n for k in keys for n in (known or {}).get(k, [])])
-    rooms, gnames, links, anchors = assign(syms, labels, guest, walls if len(walls) else None)
+    # "GUEST ROOM-8" labels, whatever their colour: the drawing's own list of guest rooms
+    glabels = [(int(m.group(1)), (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2) for t, r, _, _ in spans
+               if (m := re.match(r"GUEST\s*ROOM\s*[-–]?\s*(?:NO\.?)?\s*(\d+)\s*$", t.strip(), re.I))]
+    rooms, gnames, links, anchors = assign(syms, labels, guest, walls if len(walls) else None, glabels,
+                                           far=FAR_FRAC * max(page.rect.width, page.rect.height))
     budget = items.get("CO-AX", 0) if "CO-AX" in untagged else 0  # co-ax sits with a TV; guest rooms first
     for n in gnames + sorted(set(rooms) - set(gnames)):
         c = min(rooms[n]["IPTV"], budget)
@@ -565,7 +611,7 @@ def read_drawing(path, known=None, force=None):
             budget -= c
     flags = []
     unused = [f"The legend lists '{r['desc']}'" + (f" ({r['qty']})" if has_qty else "") + ", but the matrix has no column for it, so it wasn't counted."
-              for r in legend if not r["item"]]
+              for r in legend if not r["item"] and not r.get("bath")]
     for it in items:
         if it in untagged:
             flags.append(f"{it}: couldn't find this symbol on the drawing (by its label or its shape), so used the legend number ({leg[it]}).")
@@ -579,7 +625,14 @@ def read_drawing(path, known=None, force=None):
         if placed != items[it]:
             flags.append(f"{it}: only {placed} of {items[it]} could be matched to a room. Check the room sheet.")
     bedside = sum(rooms[n]["Telephone"] for n in gnames) if gnames else None
-    return dict(path=path, keys=keys, title=title, project=project, dwg=dwg, rev=rev, legend=leg, plan=plan,
+    bath = sum(r["qty"] or 0 for r in legend if r.get("bath"))
+    if bath:
+        flags.append(f"Bathroom telephones: the legend lists {bath}. They are counted from the legend into Consolidated "
+                     "'Telephone for Bathroom'; the floor sheet has no column for them.")
+    if rooms.get("COMMON AREA"):
+        flags.append(f"{sum(rooms['COMMON AREA'].values())} outlets are far from every room name (corridors, lobbies, open areas) "
+                     "and are listed under COMMON AREA. Check the review PDF.")
+    return dict(path=path, bath=bath, keys=keys, title=title, project=project, dwg=dwg, rev=rev, legend=leg, plan=plan,
                 items=items, rooms=rooms, gnames=gnames, bedside=bedside, links=links, anchors=anchors, flags=flags,
                 unused=unused)
 
@@ -811,9 +864,11 @@ def count_rows(review, k, fl, pc):
 def cons_inputs(fl, old_o, sums_k):
     """Consolidated input cells for one drawn floor: counts from the drawing, manual totals from its sheet."""
     v = {col: fl["items"].get(it, 0) for it, (_, _, col) in ITEMS.items()}
-    v["O"] = num(old_o)
+    bath = fl.get("bath") or 0  # bathroom phones the legend lists on their own row
+    v["O"] = bath or num(old_o)
     v["N"] = fl["bedside"] or 0
-    v["M"] = max(0, fl["items"].get("Telephone", 0) - v["N"] - v["O"])
+    # a legend that lists bathroom phones separately doesn't count them in TELEPHONE; otherwise they are inside it
+    v["M"] = max(0, fl["items"].get("Telephone", 0) - v["N"] - (0 if bath else v["O"]))
     v.update({cc: sums_k[fc] for fc, cc in MANUAL.items()})
     return v
 
