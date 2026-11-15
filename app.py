@@ -5,7 +5,7 @@
 import glob, logging, os, shutil, subprocess, sys, tempfile, threading, uuid, webbrowser
 
 import flask.cli
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 import tally
@@ -80,7 +80,8 @@ def start():
     def work():
         j = JOBS[job]
         try:
-            j["result"] = tally.run(dwg, out, prev_path, lambda i, n, m: j.update(step=i, total=n, message=m))
+            drawings, errors, _ = tally.analyse(dwg, prev_path, lambda i, n, m: j.update(step=i, total=n, message=m))
+            j.update(drawings=drawings, errors=errors, out=out, prev=prev_path, stage="check", pages={})
         except SystemExit as e:
             j["error"] = str(e)
         except Exception as e:  # shown to the user instead of a silent dead spinner
@@ -90,13 +91,75 @@ def start():
     return jsonify(job=job)
 
 
+def check_view(drawings):
+    """What the check screen needs: every counted symbol and every unexplained mark, in sheet coordinates."""
+    out = []
+    for i, d in enumerate(drawings):
+        n = len(d["syms"])
+        pts = [dict(id=k, item=s.item, x=round(s.x, 1), y=round(s.y, 1)) for k, s in enumerate(d["syms"])]
+        pts += [dict(id=n + k, item=tally.BATH, x=round(s.x, 1), y=round(s.y, 1)) for k, s in enumerate(d["bsyms"])]
+        out.append(dict(i=i, file=os.path.basename(d["path"]), floors=[tally.floor_name(k) for k in d["keys"]], w=d["size"][0],
+                        h=d["size"][1], syms=pts, lost=[[round(x, 1), round(y, 1)] for x, y in d["lost"]],
+                        items=dict(d["items"], **({tally.BATH: d["bath"]} if d["bath"] else {})), flags=d["flags"]))
+    return out
+
+
 @app.get("/api/job/<job>")
 def status(job):
     j = JOBS.get(job) or abort(404)
     r = j["result"]
     return jsonify(step=j["step"], total=j["total"], message=j["message"], error=j["error"], done=r is not None,
+                   check=check_view(j["drawings"]) if j.get("stage") == "check" else None,
+                   items=list(tally.ITEMS) + [tally.BATH],
                    result=r and dict(r, out=os.path.basename(r["out"]), pdf=os.path.basename(r["pdf"]),
                                      review_xlsx=os.path.basename(r["review_xlsx"])))
+
+
+@app.get("/api/job/<job>/page/<int:i>.png")
+def page_image(job, i):
+    """The drawing as a picture for the check screen, drawn on first request, in the sheet's own orientation."""
+    import fitz
+    j = JOBS.get(job) or abort(404)
+    ds = j.get("drawings") or abort(404)
+    i < len(ds) or abort(404)
+    if i not in j["pages"]:
+        page = fitz.open(ds[i]["path"])[0]
+        j["pages"][i] = page.get_pixmap(matrix=fitz.Matrix(1, 1), alpha=False).tobytes("png")
+    return Response(j["pages"][i], mimetype="image/png")
+
+
+@app.post("/api/job/<job>/confirm")
+def confirm(job):
+    """{edits: {"<drawing>": {remove: [ids], add: [[item, x, y]], ignored: [[x, y]]}}}: apply them, then write the files.
+    A drawing with an unexplained mark can't be signed off until every one was added as a symbol or marked as not one."""
+    j = JOBS.get(job) or abort(404)
+    j.get("stage") == "check" or abort(409)
+    edits = (request.get_json(silent=True) or {}).get("edits", {})
+    done, bad = [], []
+    for i, d in enumerate(j["drawings"]):
+        e = edits.get(str(i), {})
+        add = [(str(it), float(x), float(y)) for it, x, y in e.get("add", [])]
+        ign = [(float(x), float(y)) for x, y in e.get("ignored", [])]
+        left = [m for m in d["lost"] if not any(abs(m[0] - x) < 1 and abs(m[1] - y) < 1 for x, y in ign)
+                and not any(abs(m[0] - x) <= 30 and abs(m[1] - y) <= 30 for _, x, y in add)]
+        if left:
+            bad.append(f"{os.path.basename(d['path'])}: {len(left)} unexplained mark{'s' if len(left) > 1 else ''} still to look at")
+            continue
+        done.append(tally.recount(d, e.get("remove", []), add, ign) if (e.get("remove") or add or ign) else d)
+    if bad:
+        return jsonify(error="Not signed off yet. " + "; ".join(bad)), 400
+    j["stage"] = "write"
+
+    def work():
+        try:
+            j["result"] = tally.finish(done, j["errors"], j["out"], j["prev"], lambda i, n, m: j.update(step=i, total=n, message=m), len(done))
+        except SystemExit as ex:
+            j["error"] = str(ex)
+        except Exception as ex:
+            j["error"] = f"{type(ex).__name__}: {ex}"
+
+    threading.Thread(target=work, daemon=True).start()
+    return jsonify(ok=True)
 
 
 @app.get("/api/file/<job>/<name>")

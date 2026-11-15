@@ -362,6 +362,43 @@ td.chg{background:rgba(245,158,11,.07)}
 @media (max-width:560px){.wrap{padding:22px 16px 48px}.bar__in{padding:10px 16px}.bar__note{display:none}.search{min-width:0;width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
+<style>/* check screen */
+.chk{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+.chk__list{padding:8px;display:grid;gap:4px;max-height:78vh;overflow:auto}
+.chk__item{display:grid;gap:2px;text-align:left;background:transparent;border:1px solid transparent;border-radius:10px;padding:9px 10px;cursor:pointer;min-height:44px}
+.chk__item:hover{background:var(--bg)}
+.chk__item[aria-current="true"]{border-color:var(--purple);background:var(--purple-50)}
+.chk__item b{font-size:13px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.chk__item small{font-size:12px;color:var(--muted)}
+.chk__item .st-look{color:var(--warn);font-weight:600}.chk__item .st-ok{color:var(--ok)}.chk__item .st-edit{color:var(--info);font-weight:600}
+.chk__main{padding:14px;display:grid;gap:12px;min-width:0}
+.chk__tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chk__tools .lbl{font-size:13px;color:var(--muted);margin-right:2px}
+.chk__sum{display:flex;gap:6px;flex-wrap:wrap;font-size:13px}
+.chk__sum span{padding:2px 9px;border-radius:999px;background:var(--bg);border:1px solid var(--line-2)}
+.chk__sum span.chg{border-color:var(--info);color:var(--info);font-weight:600}
+.chk__view{overflow:auto;max-height:68vh;border:1px solid var(--line-2);border-radius:10px;background:#fff}
+.chk__stage{position:relative;line-height:0}
+.chk__stage img,.chk__stage svg{position:absolute;inset:0;width:100%;height:100%}
+.chk__stage svg{cursor:crosshair}
+.chk__stage.is-look svg{cursor:default}
+.chk__stage circle.pt{fill:transparent;stroke-width:3;cursor:pointer;vector-effect:non-scaling-stroke}
+.chk__stage circle.pt:hover{fill:rgba(15,23,42,.15)}
+.chk__stage circle.gone{stroke-dasharray:4 3;opacity:.35}
+.chk__stage circle.added{stroke-width:4}
+.chk__stage rect.lost{fill:rgba(245,158,11,.18);stroke:#f59e0b;stroke-width:3;stroke-dasharray:5 3;vector-effect:non-scaling-stroke;pointer-events:none}
+.chk__stage rect.lost.done{stroke:#10b981;fill:rgba(16,185,129,.12)}
+.chk__marks{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.chk__marks li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line-2);border-radius:10px;font-size:13px}
+.chk__marks li.done{opacity:.6}
+.chk__marks .select{min-height:34px}
+.chk__flags{font-size:13px;color:var(--warn);background:var(--warn-bg);border:1px solid #f7d3b0;border-radius:10px;padding:8px 12px;margin:0;list-style:none;display:grid;gap:4px}
+.chk__go{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
+@media (max-width:860px){.chk{grid-template-columns:1fr}.chk__list{max-height:none;grid-auto-flow:column;overflow-x:auto}}
+.dark .chk__item[aria-current="true"]{background:rgba(251,191,36,.12)}
+.dark .chk__view{background:#fff}
+.dark .chk__flags{background:rgba(143,67,8,.25);color:#fcd9b0;border-color:rgba(247,211,176,.3)}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -463,6 +500,31 @@ td.chg{background:rgba(245,158,11,.07)}
   </section>
 
   <!-- 3. results -->
+  <section id="check" hidden aria-labelledby="chk-h">
+    <div class="lead">
+      <h1 id="chk-h">Check the counts</h1>
+      <p>Every symbol IMPort counted is circled on the plan. Click a circle to remove a wrong one. Pick an item below, then click the plan to add one IMPort missed. Marks IMPort could not read are boxed in amber and must be settled before the Excel is built.</p>
+    </div>
+    <div id="chkErr" class="alert alert--bad" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
+    <div class="chk">
+      <nav class="card chk__list" id="chkList" aria-label="Drawings"></nav>
+      <div class="card chk__main">
+        <div class="chk__tools" id="chkTools" role="group" aria-label="What a click on the plan does"></div>
+        <div class="chk__sum num" id="chkSum"></div>
+        <ul class="chk__flags" id="chkFlags" hidden></ul>
+        <div class="chk__tools"><span class="lbl">Zoom</span>
+          <button class="chip" type="button" id="zOut" aria-label="Zoom out">-</button><span class="num" id="zVal"></span>
+          <button class="chip" type="button" id="zIn" aria-label="Zoom in">+</button></div>
+        <div class="chk__view" id="chkView"><div class="chk__stage" id="chkStage"><img id="chkImg" alt="Drawing" draggable="false"><svg id="chkSvg" aria-label="Counted symbols"></svg></div></div>
+        <ul class="chk__marks" id="chkMarks"></ul>
+      </div>
+    </div>
+    <div class="chk__go">
+      <button class="btn btn--primary btn--lg" type="button" id="chkGo">Confirm the counts and build the Excel</button>
+      <span class="help" id="chkHint" style="margin:0"></span>
+    </div>
+  </section>
+
   <section id="results" hidden aria-labelledby="res-h">
     <div class="rhead">
       <div class="rhead__t">
@@ -632,7 +694,7 @@ $("#clearD").onclick = () => { drawings = []; renderSetup(); };
 $("#outName").oninput = () => { nameTouched = true; };
 
 /* ---------- run + progress ---------- */
-function view(id) { for (const s of ["setup", "progress", "results"]) $("#" + s).hidden = s !== id; window.scrollTo({top: 0}); requestAnimationFrame(() => window.scrollTo({top: 0})); }
+function view(id) { for (const s of ["setup", "progress", "check", "results"]) $("#" + s).hidden = s !== id; window.scrollTo({top: 0}); requestAnimationFrame(() => window.scrollTo({top: 0})); }
 
 $("#run").onclick = async () => {
   const fd = new FormData();
@@ -674,10 +736,107 @@ async function poll(id) {
     const j = await r.json();
     if (j.error) throw new Error(j.error);
     if (j.done) return showResults(j.result);
+    if (j.check) return showCheck(j);
     progress(j.step, j.total, j.message);
     setTimeout(() => poll(id), 500);
   } catch (e) { history.replaceState(null, "", location.pathname); view("setup"); showErr(e.message); }
 }
+
+/* ---------- check: confirm or fix the counts before anything is written ---------- */
+const COLORS = {"Data": "#2563eb", "Telephone": "#16a34a", "In-Room WiFi": "#9333ea", "Indoor WiFi": "#ea580c", "Outdoor WiFi": "#dc2626",
+  "IPTV": "#0d9488", "CO-AX": "#92400e", "Digital Signage": "#be185d", "Bathroom telephone": "#0891b2"};
+const NICE = {"In-Room WiFi": "In-room Wi-Fi", "Indoor WiFi": "Indoor Wi-Fi", "Outdoor WiFi": "Outdoor Wi-Fi", "CO-AX": "Co-ax", "Digital Signage": "Signage"};
+const nice = k => NICE[k] || k;
+let chk = null;
+
+function showCheck(j) {
+  chk = {job, items: j.items, ds: j.check, ed: {}, cur: 0, tool: "", zoom: 0.6};
+  chk.ds.forEach(d => { chk.ed[d.i] = {remove: new Set(), add: [], ignored: []}; });
+  const first = chk.ds.findIndex(d => d.lost.length);
+  chk.cur = first < 0 ? 0 : first;
+  $("#chkTools").innerHTML = `<span class="lbl">A click on the plan:</span>` +
+    [["", "Selects (remove a wrong circle)"], ...chk.items.map(k => [k, "Adds " + nice(k)])]
+      .map(([k, l]) => `<button class="chip" type="button" data-tool="${esc(k)}" aria-pressed="${k === ""}">${esc(l)}</button>`).join("");
+  $("#chkErr").hidden = true;
+  view("check"); drawCheck();
+}
+const remaining = d => d.lost.filter(m => !isSettled(d, m)).length;
+const isSettled = (d, m) => { const e = chk.ed[d.i]; return e.ignored.some(([x, y]) => x === m[0] && y === m[1]) || e.add.some(([, x, y]) => Math.abs(x - m[0]) <= 30 && Math.abs(y - m[1]) <= 30); };
+const edited = d => { const e = chk.ed[d.i]; return e.remove.size + e.add.length + e.ignored.length; };
+
+function drawCheck() {
+  const d = chk.ds[chk.cur], e = chk.ed[d.i];
+  $("#chkList").innerHTML = chk.ds.map((x, i) => {
+    const n = remaining(x), ch = edited(x);
+    const st = n ? `<span class="st-look">${n} mark${n > 1 ? "s" : ""} to look at</span>` : ch ? `<span class="st-edit">${ch} hand change${ch > 1 ? "s" : ""}</span>` : `<span class="st-ok">Nothing to settle</span>`;
+    return `<button class="chk__item" type="button" data-d="${i}" aria-current="${i === chk.cur}"><b>${esc(x.file)}</b><small>${esc(x.floors.join(", "))}</small><small>${st}</small></button>`;
+  }).join("");
+  document.querySelectorAll("#chkTools .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.tool === chk.tool));
+  // live counts: what IMPort found, with the hand changes applied
+  const cnt = {};
+  d.syms.forEach(s => { if (!e.remove.has(s.id)) cnt[s.item] = (cnt[s.item] || 0) + 1; });
+  e.add.forEach(([it]) => cnt[it] = (cnt[it] || 0) + 1);
+  const was = {}; d.syms.forEach(s => was[s.item] = (was[s.item] || 0) + 1);
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(cnt)])].sort((a, b) => chk.items.indexOf(a) - chk.items.indexOf(b));
+  $("#chkSum").innerHTML = keys.map(k => `<span class="${(cnt[k] || 0) !== (was[k] || 0) ? "chg" : ""}">${esc(nice(k))} <b>${cnt[k] || 0}</b>${(cnt[k] || 0) !== (was[k] || 0) ? ` (was ${was[k] || 0})` : ""}</span>`).join("");
+  const fl = $("#chkFlags"); fl.hidden = !d.flags.length; fl.innerHTML = d.flags.map(f => `<li>${esc(f)}</li>`).join("");
+  $("#zVal").textContent = Math.round(chk.zoom * 100) + "%";
+  const st = $("#chkStage"); st.style.width = d.w * chk.zoom + "px"; st.style.height = d.h * chk.zoom + "px";
+  st.classList.toggle("is-look", chk.tool === "");
+  const img = $("#chkImg"); const src = `/api/job/${chk.job}/page/${d.i}.png`;
+  if (!img.src.endsWith(src)) img.src = src;
+  const svg = $("#chkSvg"); svg.setAttribute("viewBox", `0 0 ${d.w} ${d.h}`);
+  const R = 11;
+  svg.innerHTML = d.lost.map(m => `<rect class="lost${isSettled(d, m) ? " done" : ""}" x="${m[0] - 22}" y="${m[1] - 22}" width="44" height="44" rx="4"/>`).join("") +
+    d.syms.map(s => `<circle class="pt${e.remove.has(s.id) ? " gone" : ""}" data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${R}" stroke="${COLORS[s.item] || "#000"}"><title>${esc(nice(s.item))}${e.remove.has(s.id) ? " (removed, click to bring back)" : ""}</title></circle>`).join("") +
+    e.add.map(([it, x, y], k) => `<circle class="pt added" data-add="${k}" cx="${x}" cy="${y}" r="${R}" stroke="${COLORS[it] || "#000"}" stroke-dasharray="2 2"><title>${esc(nice(it))} added by you (click to undo)</title></circle>`).join("");
+  $("#chkMarks").innerHTML = d.lost.map((m, k) => {
+    const done = isSettled(d, m);
+    return `<li class="${done ? "done" : ""}"><span>Unreadable mark near (${Math.round(m[0])}, ${Math.round(m[1])})</span>
+      <button class="btn btn--line" type="button" data-show="${k}">Show</button>
+      <select class="select" data-as="${k}" aria-label="Count it as">${chk.items.map(i => `<option value="${esc(i)}">${esc(nice(i))}</option>`).join("")}</select>
+      <button class="btn btn--line" type="button" data-addm="${k}">Count it</button>
+      <button class="btn btn--line" type="button" data-ign="${k}">Not a symbol</button>
+      ${done ? "<b>settled</b>" : ""}</li>`;
+  }).join("");
+  const open = chk.ds.reduce((s, x) => s + remaining(x), 0);
+  $("#chkGo").disabled = open > 0;
+  $("#chkHint").textContent = open ? `${open} unreadable mark${open > 1 ? "s" : ""} still to settle (amber boxes). The Excel can't be built until each is counted or marked as not a symbol.` : "Everything is settled. The Excel is built from exactly what you see here.";
+}
+$("#chkList").onclick = e => { const b = e.target.closest("[data-d]"); if (b) { chk.cur = +b.dataset.d; drawCheck(); $("#chkView").scrollTo(0, 0); } };
+$("#chkTools").onclick = e => { const b = e.target.closest("[data-tool]"); if (b) { chk.tool = b.dataset.tool; drawCheck(); } };
+$("#zIn").onclick = () => { chk.zoom = Math.min(2, chk.zoom * 1.25); drawCheck(); };
+$("#zOut").onclick = () => { chk.zoom = Math.max(0.15, chk.zoom / 1.25); drawCheck(); };
+$("#chkSvg").onclick = e => {
+  const d = chk.ds[chk.cur], ed = chk.ed[d.i], c = e.target.closest("circle");
+  if (c && c.dataset.add !== undefined) ed.add.splice(+c.dataset.add, 1);
+  else if (c) { const id = +c.dataset.id; ed.remove.has(id) ? ed.remove.delete(id) : ed.remove.add(id); }
+  else if (chk.tool) {
+    const r = $("#chkStage").getBoundingClientRect();
+    ed.add.push([chk.tool, Math.round((e.clientX - r.left) / chk.zoom * 10) / 10, Math.round((e.clientY - r.top) / chk.zoom * 10) / 10]);
+  } else return;
+  drawCheck();
+};
+$("#chkMarks").onclick = e => {
+  const d = chk.ds[chk.cur], ed = chk.ed[d.i], b = e.target.closest("button"); if (!b) return;
+  const k = +(b.dataset.show ?? b.dataset.addm ?? b.dataset.ign), m = d.lost[k];
+  if (b.dataset.show !== undefined) { const v = $("#chkView"); v.scrollTo(m[0] * chk.zoom - v.clientWidth / 2, m[1] * chk.zoom - v.clientHeight / 2); return; }
+  if (b.dataset.addm !== undefined) ed.add.push([e.currentTarget.querySelector(`[data-as="${k}"]`).value, m[0], m[1]]);
+  else ed.ignored.push([m[0], m[1]]);
+  drawCheck();
+};
+$("#chkGo").onclick = async () => {
+  const edits = {};
+  chk.ds.forEach(d => { const e = chk.ed[d.i]; if (edited(d)) edits[d.i] = {remove: [...e.remove], add: e.add, ignored: e.ignored}; });
+  $("#chkGo").disabled = true;
+  try {
+    const r = await fetch(`/api/job/${chk.job}/confirm`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({edits})});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Couldn't build the Excel");
+    seen = []; view("progress"); progress(0, 1, "Writing the Excel"); poll(chk.job);
+  } catch (err) { $("#chkErr").hidden = false; $("#chkErr span").textContent = err.message; $("#chkGo").disabled = false; }
+};
+
 /* Start over: ask, then put IMPort back exactly as it was when it opened */
 function resetAll() {
   drawings = []; previous = null; nameTouched = false; res = null; job = null; seen = []; fType = "look";
@@ -807,8 +966,8 @@ $("#fFloor").onchange = renderReview;
 $("#fText").oninput = renderReview;
 
 function renderDrawings(ds) {
-  $("#drawT").innerHTML = `<thead><tr><th>File</th><th>Title</th><th>Drawing no.</th><th>Rev</th><th>Counted as</th></tr></thead><tbody>` +
-    ds.map(d => `<tr><td>${esc(d.file)}</td><td class="floor">${esc(d.title)}</td><td class="num">${esc(d.dwg)}</td><td>${esc(d.rev)}</td><td>${d.floors.map(esc).join(", ")}</td></tr>`).join("") + "</tbody>";
+  $("#drawT").innerHTML = `<thead><tr><th>File</th><th>Title</th><th>Drawing no.</th><th>Rev</th><th>Counted as</th><th>Hand changes</th></tr></thead><tbody>` +
+    ds.map(d => `<tr><td>${esc(d.file)}</td><td class="floor">${esc(d.title)}</td><td class="num">${esc(d.dwg)}</td><td>${esc(d.rev)}</td><td>${d.floors.map(esc).join(", ")}</td><td class="num">${d.changes || "none"}</td></tr>`).join("") + "</tbody>";
 }
 
 document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {

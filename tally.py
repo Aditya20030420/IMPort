@@ -8,7 +8,7 @@ Per drawing: floor(s) from the title block, legend rows (description -> qty), ea
 symbol matched to its legend row by tag text + colour (symbols with no tag, like co-ax, by their
 drawn shape), symbols assigned to rooms (nearest
 room label; guest rooms clustered around their bedside phone). The workbook is built from
-template.xlsx (IMPCE format). Legend qty is the truth for the Consolidated sheet; manual
+template.xlsx (IMPCE format). Counts come from the drawing only (the legend's quantities are never used); manual
 columns (CCTV, panic, ACS, plates, risers, racks, switches) are carried from --previous by
 floor and room name. Anything uncertain is listed in the "Tally Review" sheet, and
 OUT_review.pdf draws every symbol -> room link so the assignment can be checked by eye.
@@ -46,7 +46,7 @@ RACK_SPARE_U = 2  # ponytail: calibration knob, fit rule "units + 2U <= rack"; I
 ORD = ("FIR", "SEC", "THI", "FOU", "FIF", "SIX", "SEV", "EIG", "NIN", "TEN")
 NOISE = re.compile(r"^(UP|DN|M|X'?|(SERVICE-?\d*\s*)?LIFT(-\d+)?( PIT.*)?|SERVICE-\d+|W\d+|SD\d+|D\d+|R\d*|L\.L.*|C\.L.*"
                    r"|LVL.*|SLOPE.*|RAMP.*|SECTION.*|.*EXPANSION JOINT|BOTTOM|- UP TO BEAM|PLANTER|PROJECTION.*|.*LINE"
-                   r"|FROM .*|FHC)$")
+                   r"|FROM .*|FHC|ADD|.*PARTITION)$")
 DIMS = re.compile(r"\d+(\.\d*)?\s*SQ\.?\s*(MTR|MT|M|FT)\.?|\bSQ\.?\s*(MTR|MT|M|FT)\b\.?|\d+(\.\d+)?\s*SQFT\.?"
                   r"|\d+\s*[Xx]\s*\d+(\s*MM)?|\(.*?\)|\(.*$|\d+\s*MM\b\.?|\bMM\b|\bWIDE\b|\bX\b"
                   r"|\d+(\.\d+)?\s*(R\.?\s*)?MT\b\.?|\bMT\b|\d+\s*PAX\b\.?|\bPAX\b|\s-\s*$", re.I)
@@ -56,6 +56,7 @@ FURNITURE = re.compile(r"\b(TABLE|BED|SOFA|WARDROBE|MACHINE|SAFE|RACK|SHELVES|SH
                        r"|WINDOW|PANEL|MIRROR|CUBICLE|BENCH|NICHE|VANITY|WC|SHOWER|BATHTUB|TV|MINI ?BAR|PLANTER|BOX"
                        r"|WALL|STOOL|CABINET|SINK)\b")
 Sym = collections.namedtuple("Sym", "tag item x y size")
+BATH = "Bathroom telephone"
 
 
 # ---------- drawings ----------
@@ -401,6 +402,10 @@ def room_labels(lines, known=()):
     return out
 
 
+# a Wi-Fi point, TV or sign is never inside a toilet, and no outlet is in a stair, lift or shaft; an outdoor one is only in an outdoor area
+WET = re.compile(r"TOILET|WC$|WC |WASH ?ROOM|LAVATOR", re.I)
+SHAFT = re.compile(r"STAIR|LIFT|SHAFT|DUCT", re.I)  # no outlet of any kind is counted in these
+OUTDOORS = re.compile(r"TERRACE|GARDEN|LAWN|DECK|BALCON|OUTDOOR|PARKING|DRIVE ?WAY|GREEN|OPEN|COURT|POOL|PLAZA|ENTRANCE|PORCH|PATIO|LANDSCAPE|PODIUM|ROOF|LAKE|PATH", re.I)
 WALL_COST = 75  # pt added per wall between an outlet and a room name; ponytail: calibration knob
 FAR_FRAC = 0.20  # an outlet farther than this share of the sheet from every room name is in none of them; calibration knob
 
@@ -481,14 +486,19 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None):
     for s in rest:
         # nearest room name, counting each wall in between as WALL_COST further away: outlets sit on walls,
         # often closer to the next room's name than to their own. The review PDF shows every link.
-        if labels:
-            near = sorted(labels, key=lambda l: rdist(s.x, s.y, l[1]))[:8]
+        pool = [l for l in labels if not SHAFT.search(l[0]) and not (WET.search(l[0]) and s.item not in ("Telephone", "Data"))] if labels else labels
+        if s.item == "Outdoor WiFi" and labels:  # an outdoor point is in an outdoor area, never in the nearest indoor room
+            pool = [l for l in pool if OUTDOORS.search(l[0])]
+        if pool:
+            near = sorted(pool, key=lambda l: rdist(s.x, s.y, l[1]))[:8]
             cost = lambda l: rdist(s.x, s.y, l[1]) + (WALL_COST * walls.crossed(s.x, s.y, (l[1].x0 + l[1].x1) / 2,
                                                                                 (l[1].y0 + l[1].y1) / 2) if walls else 0)
             n, r, _, _ = min(near, key=cost)
             tx, ty = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
             if far and rdist(s.x, s.y, r) > far:  # corridors and open areas have no room name: don't borrow a far one
                 n, tx, ty = "COMMON AREA", s.x, s.y
+        elif labels:  # every nearby room name is one this item can't be in
+            n, tx, ty = "COMMON AREA", s.x, s.y
         else:
             n, tx, ty = "GENERAL", s.x, s.y
         rooms[n][s.item] += 1
@@ -531,6 +541,102 @@ def resolve_floors(drawings, known, reread):
         else:
             errors.append(f"{os.path.basename(d['path'])}: couldn't tell which floor this is, and every floor already has a drawing")
     return out, errors
+
+
+
+def sheet_frame(paths, M, page_rect):
+    """The drawing border: the biggest rectangle that fits inside the sheet. Anything outside it is not on the plan."""
+    best = None
+    for p in paths:
+        r = fitz.Rect(p["rect"]) * M
+        if 0.6 * page_rect.width < r.width < page_rect.width - 4 and 0.6 * page_rect.height < r.height < page_rect.height - 4:
+            if best is None or abs(r) > abs(best):
+                best = r
+    return best
+
+
+def colour_hist(pieces):
+    h = collections.Counter()
+    for p in pieces:
+        c = p.get("fill") or p.get("color")
+        h[tuple(round(v, 1) for v in c) if c else None] += 1
+    return h
+
+
+def hist_sim(a, b):
+    keys = set(a) | set(b)
+    dot = sum(a[k] * b[k] for k in keys)
+    return dot / (math.sqrt(sum(v * v for v in a.values())) * math.sqrt(sum(v * v for v in b.values())) or 1)
+
+
+def ict_blobs(paths, M, layers, skip):
+    """Groups of touching pieces on the layers the legend symbols are drawn on: [(Rect, [pieces])]. One blob is one symbol,
+    or a few symbols drawn side by side (a TV's IPTV, Wi-Fi and co-ax)."""
+    pieces = []
+    for p in paths:
+        if (p.get("layer") or "").rsplit("$", 1)[-1] in layers:
+            r = fitz.Rect(p["rect"]) * M
+            if not skip(fitz.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)):
+                pieces.append((r, p))
+    if not pieces:
+        return []
+    parent = list(range(len(pieces)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    cent = np.array([[(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2] for r, _ in pieces])
+    tree = cKDTree(cent)
+    for i, (r, _) in enumerate(pieces):
+        grown = fitz.Rect(r.x0 - 1, r.y0 - 1, r.x1 + 1, r.y1 + 1)
+        for j in tree.query_ball_point(cent[i], r=max(r.width, r.height) + 40):
+            if j > i and grown.intersects(pieces[j][0]):
+                parent[find(j)] = find(i)
+    groups = collections.defaultdict(list)
+    for i in range(len(pieces)):
+        groups[find(i)].append(i)
+    out = []
+    for idx in groups.values():
+        R = fitz.Rect(pieces[idx[0]][0])
+        for i in idx[1:]:
+            R |= pieces[i][0]
+        out.append((R, [pieces[i][1] for i in idx]))
+    return out
+
+
+def blob_syms(row, paths, M, skip):
+    """Copies of a legend symbol that stands on its own (the bathroom telephone's icon): groups of touching pieces, in the
+    icon's own colours and layers, made of about as many pieces as the legend's drawing. Used for symbols with no text tag
+    whose shape the matcher can't follow. Taking only the icon's colours keeps it apart from a symbol drawn beside it."""
+    tmpl = [p for p in paths if row["cell"].contains(fitz.Rect(p["rect"]) * M)]
+    if len(tmpl) < 15:
+        return []
+    cols = set(colour_hist(tmpl))
+    lay = {(p.get("layer") or "").rsplit("$", 1)[-1] for p in tmpl} - {""}
+    own = lambda p: (lambda c: tuple(round(v, 1) for v in c) if c else None)(p.get("fill") or p.get("color")) in cols
+    blobs = ict_blobs([p for p in paths if own(p)], M, lay, skip)
+    return [Sym("", row["item"], (R.x0 + R.x1) / 2, (R.y0 + R.y1) / 2, 0) for R, ps in blobs
+            if 0.75 * len(tmpl) <= len(ps) <= 1.3 * len(tmpl)]
+
+
+def merge_found(tagged, shaped, tol=30.0):
+    """Symbols seen by text tag and by shape: each symbol once. A shape match with no tag beside it is a symbol the tags missed.
+    -> (symbols, tag count, shape count) per item"""
+    out, counts = list(tagged), {}
+    for item in {s.item for s in tagged} | {s.item for s in shaped}:
+        T = [s for s in tagged if s.item == item]
+        S_ = [s for s in shaped if s.item == item]
+        counts[item] = (len(T), len(S_))
+        if T and S_:
+            D = np.array([[math.hypot(t.x - s.x, t.y - s.y) for s in S_] for t in T])
+            ri, ci = linear_sum_assignment(np.where(D <= tol, D, 1e6))
+            matched = {j for i, j in zip(ri, ci) if D[i, j] <= tol}
+            out += [s for j, s in enumerate(S_) if j not in matched]
+        else:
+            out += S_
+    return out, counts
 
 
 def read_drawing(path, known=None, force=None):
@@ -581,60 +687,90 @@ def read_drawing(path, known=None, force=None):
         if t in TAGS and not gray(c) and not box.intersects(r) and r.x0 < (tb_x or 1e9) and not (len(t) == 1 and in_bubble(r)):  # only single letters: a TEL tag in a round phone symbol is a real outlet
             it = sig_item.get((t, c)) or (next(iter(by_text[t])) if len(by_text[t]) == 1 else TAGS[t])
             syms.append(Sym(t, it, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, round(sz, 1)))
-    # symbols with no text tag (co-ax), or whose tags aren't text on this sheet, are found by their shape
-    found = collections.Counter(s.item for s in syms)
-    shaped = [r for r in legend if r["item"] and r["qty"] != 0 and not found[r["item"]]]
-    if shaped:
-        syms += shape_syms(paths, M, shaped, lambda p: box.contains(p) or p.x >= (tb_x or 1e9))
-    walls = Walls(paths, M)
-    leg, plan = collections.Counter(), collections.Counter(s.item for s in syms)
-    for r in legend:
+    frame = sheet_frame(paths, M, page.rect)
+    if frame is not None:
+        frame = fitz.Rect(frame.x0 + 10, frame.y0 + 10, frame.x1 - 10, frame.y1 - 10)  # a symbol on the border line is cut by it
+    inside = lambda x, y: frame is None or frame.contains(fitz.Point(x, y))
+    syms = [s for s in syms if inside(s.x, s.y)]  # a symbol hanging off the sheet's border is not on the plan
+    skip = lambda p: box.contains(p) or p.x >= (tb_x or 1e9) or not inside(p.x, p.y)
+    # Counted from the drawing only; the legend's quantities are never used. Every legend symbol is looked for twice, by its
+    # text tag and by its drawn shape. A symbol both see counts once; one that only the shape sees is added.
+    syms, seen = merge_found(syms, shape_syms(paths, M, [r for r in legend if r["item"]], skip))
+    # the layers the legend symbols are drawn on hold every ICT mark on the plan
+    prects = [(fitz.Rect(p["rect"]) * M, (p.get("layer") or "").rsplit("$", 1)[-1]) for p in paths]  # once: 60,000 paths
+    ict = {lay for r in legend for pr, lay in prects if r["cell"].contains(pr)}
+    blobs = ict_blobs(paths, M, ict - {""}, skip)
+    bath_syms = [b for r in legend if r.get("bath") for b in blob_syms(r, paths, M, skip)]
+    leg = collections.Counter()
+    for r in legend:  # shown beside the counts for reference only
         if r["item"] and r["qty"] is not None:
             leg[r["item"]] += r["qty"]
-    has_qty = any(r["qty"] is not None for r in legend)  # some legends list the symbols without quantities
-    # count what is drawn; the legend is only a cross-check. An untagged symbol whose shape wasn't found
-    # either falls back to the legend.
-    untagged = {r["item"] for r in legend if r["item"] and r["qty"] is not None} - {r["item"] for r in legend if r["sig"]} - set(plan)
-    items = {it: leg[it] if it in untagged else plan[it] for it in ITEMS if it in leg or plan[it]}
-    guest = "In-Room WiFi" in items
-    labels = room_labels(lines, [n for k in keys for n in (known or {}).get(k, [])])
+    walls = Walls(paths, M)
     # "GUEST ROOM-8" labels, whatever their colour: the drawing's own list of guest rooms
     glabels = [(int(m.group(1)), (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2) for t, r, _, _ in spans
                if (m := re.match(r"GUEST\s*ROOM\s*[-–]?\s*(?:NO\.?)?\s*(\d+)\s*$", t.strip(), re.I))]
-    rooms, gnames, links, anchors = assign(syms, labels, guest, walls if len(walls) else None, glabels,
-                                           far=FAR_FRAC * max(page.rect.width, page.rect.height))
-    budget = items.get("CO-AX", 0) if "CO-AX" in untagged else 0  # co-ax sits with a TV; guest rooms first
-    for n in gnames + sorted(set(rooms) - set(gnames)):
-        c = min(rooms[n]["IPTV"], budget)
-        if c:
-            rooms[n]["CO-AX"] = c
-            budget -= c
+    ctx = dict(labels=room_labels(lines, [n for k in keys for n in (known or {}).get(k, [])]), walls=walls if len(walls) else None,
+               glabels=glabels, far=FAR_FRAC * max(page.rect.width, page.rect.height))
+    # every ICT mark on the plan should belong to a counted symbol; one that doesn't is reported, not guessed at
+    marks = [(s.x, s.y) for s in syms] + [(b.x, b.y) for b in bath_syms]
+    lost = [R for R, ps in blobs if len(ps) >= 4  # the smallest legend symbol is 5 pieces; single lines are cables and linework
+            and not any(fitz.Rect(R.x0 - 22, R.y0 - 22, R.x1 + 22, R.y1 + 22).contains(fitz.Point(x, y)) for x, y in marks)]
+    d = dict(path=path, keys=keys, title=title, project=project, dwg=dwg, rev=rev, legend=leg, ctx=ctx, syms=syms, bsyms=bath_syms,
+             lost=[((R.x0 + R.x1) / 2, (R.y0 + R.y1) / 2) for R in lost], size=(page.rect.width, page.rect.height),
+             unused=[f"The legend lists '{r['desc']}', but the matrix has no column for it, so it wasn't counted."
+                     for r in legend if not r["item"] and not r.get("bath")])
+    d.update(summarize(d, seen))
+    return d
+
+
+def summarize(d, seen=None):
+    """Counts, rooms and notes from a drawing's symbols (d['syms'], d['bsyms']) and its unresolved marks (d['lost']).
+    Called again after the user adds or removes symbols on the check screen."""
+    syms, bath_syms, ctx, seen = d["syms"], d["bsyms"], d["ctx"], seen or {}
+    plan = collections.Counter(s.item for s in syms)
+    items = {it: plan[it] for it in ITEMS if plan[it]}
+    guest = "In-Room WiFi" in items
+    rooms, gnames, links, anchors = assign(syms, ctx["labels"], guest, ctx["walls"], ctx["glabels"], far=ctx["far"])
     flags = []
-    unused = [f"The legend lists '{r['desc']}'" + (f" ({r['qty']})" if has_qty else "") + ", but the matrix has no column for it, so it wasn't counted."
-              for r in legend if not r["item"] and not r.get("bath")]
     for it in items:
-        if it in untagged:
-            flags.append(f"{it}: couldn't find this symbol on the drawing (by its label or its shape), so used the legend number ({leg[it]}).")
-        elif not has_qty:
-            pass  # the legend has no quantities to check the count against
-        elif it not in leg:
-            flags.append(f"{it}: found {plan[it]} on the drawing, but the legend doesn't list it.")
-        elif plan[it] != leg[it]:
-            flags.append(f"{it}: found {plan[it]} on the drawing, but the legend says {leg[it]}. Used the drawing count.")
+        tc, sc = seen.get(it, (0, 0))
+        if tc and sc and tc != sc:  # the two ways of counting disagree: say so, whichever is right
+            flags.append(f"{it}: {tc} found by text tag and {sc} by shape. Counted {items[it]} (what either method saw, each once). Check it on the review PDF.")
         placed = sum(c[it] for c in rooms.values())
         if placed != items[it]:
             flags.append(f"{it}: only {placed} of {items[it]} could be matched to a room. Check the room sheet.")
     bedside = sum(rooms[n]["Telephone"] for n in gnames) if gnames else None
-    bath = sum(r["qty"] or 0 for r in legend if r.get("bath"))
+    bath = len(bath_syms)  # bathroom phones, counted from the drawing
     if bath:
-        flags.append(f"Bathroom telephones: the legend lists {bath}. They are counted from the legend into Consolidated "
-                     "'Telephone for Bathroom'; the floor sheet has no column for them.")
+        flags.append(f"Bathroom telephones: {bath} found on the drawing. They go into Consolidated 'Telephone for Bathroom'; "
+                     "the floor sheet has no column for them.")
     if rooms.get("COMMON AREA"):
         flags.append(f"{sum(rooms['COMMON AREA'].values())} outlets are far from every room name (corridors, lobbies, open areas) "
                      "and are listed under COMMON AREA. Check the review PDF.")
-    return dict(path=path, bath=bath, keys=keys, title=title, project=project, dwg=dwg, rev=rev, legend=leg, plan=plan,
-                items=items, rooms=rooms, gnames=gnames, bedside=bedside, links=links, anchors=anchors, flags=flags,
-                unused=unused)
+    if d["lost"]:
+        where = ", ".join(f"({x:.0f}, {y:.0f})" for x, y in d["lost"][:6])
+        flags.append(f"{len(d['lost'])} ICT marks on the plan are not part of any symbol IMPort recognised, so they are not counted "
+                     f"(near {where}{', ...' if len(d['lost']) > 6 else ''}). Look at them on the drawing.")
+    return dict(bath=bath, marks=[(s.x, s.y) for s in syms] + [(b.x, b.y) for b in bath_syms], plan=plan, items=items, rooms=rooms,
+                gnames=gnames, bedside=bedside, links=links, anchors=anchors, flags=flags)
+
+
+def recount(d, remove=(), add=(), resolved=()):
+    """Apply the user's corrections from the check screen: remove = ids of symbols counted by mistake (indexes into
+    d['syms'], bathroom phones numbered after them), add = (item, x, y) of symbols IMPort missed, resolved = every unexplained mark
+    the user has looked at. Returns the drawing with its counts rebuilt, and a record of what was changed by hand."""
+    remove, n = set(remove), len(d["syms"])
+    kept = [s for i, s in enumerate(d["syms"]) if i not in remove]
+    bkept = [s for i, s in enumerate(d["bsyms"]) if n + i not in remove]
+    extra = [Sym("", it, float(x), float(y), 0) for it, x, y in add if it in ITEMS]
+    bextra = [Sym("", None, float(x), float(y), 0) for it, x, y in add if it == BATH]
+    changes = [("Removed", s.item or BATH, s.x, s.y) for i, s in enumerate(d["syms"]) if i in remove] + \
+              [("Removed", BATH, s.x, s.y) for i, s in enumerate(d["bsyms"]) if n + i in remove] + \
+              [("Added", it, float(x), float(y)) for it, x, y in add if it in ITEMS or it == BATH]
+    e = dict(d, syms=kept + extra, bsyms=bkept + bextra, lost=[], ignored=[(float(x), float(y)) for x, y in resolved])
+    e.update(summarize(e))
+    e["changes"] = changes
+    return e
 
 
 # ---------- previous matrix ----------
@@ -1238,6 +1374,19 @@ def write_review(drawings, review, path):
     for col, w in zip("ABCDEFGH", (34, 26, 30, 9, 12, 9, 9, 90)):
         rs.column_dimensions[col].width = w
     rs.auto_filter.ref = f"A{len(drawings) + 3}:H{rs.max_row}"
+    ch = wb.create_sheet("Hand changes")  # the audit trail: what the person who checked the plan added or removed
+    ch.append(["Drawing", "Action", "Item", "Position on the sheet (x, y)", "Checked by hand"])
+    for d in drawings:
+        for act, it, x, y in d.get("changes", ()):
+            ch.append([os.path.basename(d["path"]), act, it, f"{x:.0f}, {y:.0f}", "yes"])
+        for x, y in d.get("ignored", ()):
+            ch.append([os.path.basename(d["path"]), "Looked at, not a symbol", "", f"{x:.0f}, {y:.0f}", "yes"])
+    if ch.max_row == 1:
+        ch.append(["No hand changes: every count is what IMPort found on the drawing."])
+    for c in ch[1]:
+        c.font = Font(bold=True)
+    for col, w in zip("ABCDE", (40, 26, 22, 30, 16)):
+        ch.column_dimensions[col].width = w
     wb.save(path)
 
 
@@ -1262,10 +1411,8 @@ def review_pdf(drawings, out):
     doc.save(out)
 
 
-def run(pdfdir, out, previous=None, progress=None):
-    """Build OUT and OUT_review.pdf; progress(step, total, message) is called as work proceeds."""
-    if previous and os.path.abspath(previous) == os.path.abspath(out):
-        raise SystemExit("That's your current matrix file. Choose a different name for the new one.")
+def analyse(pdfdir, previous=None, progress=None):
+    """Read every drawing -> (drawings, errors, known). Nothing is written yet: the check screen comes first."""
     say = progress or (lambda i, n, m: None)
     paths = sorted(glob.glob(os.path.join(pdfdir, "**", "*.pdf"), recursive=True))
     total = len(paths) + 2
@@ -1281,22 +1428,39 @@ def run(pdfdir, out, previous=None, progress=None):
     errors += unplaced
     if not drawings:
         raise SystemExit("None of the drawings could be read: " + "; ".join(errors) if errors else "No PDF drawings were found.")
+    return drawings, errors, known
+
+
+def finish(drawings, errors, out, previous=None, progress=None, total=None):
+    """Write OUT, OUT_review.xlsx and OUT_review.pdf from the checked drawings."""
+    if previous and os.path.abspath(previous) == os.path.abspath(out):
+        raise SystemExit("That's your current matrix file. Choose a different name for the new one.")
+    n = len(drawings) if total is None else total
+    say = progress or (lambda i, n, m: None)
     for d in drawings:
         d["flags"] = [f"{os.path.basename(d['path'])}: {f}" for f in d["flags"]]
         d["unused"] = [f"{os.path.basename(d['path'])}: {f}" for f in d["unused"]]
     drawings[0]["flags"] += [f"{e} (this drawing was skipped)" for e in errors]
-    say(len(paths), total, "Writing the Excel")
+    say(n, n + 2, "Writing the Excel")
     review, floors, rooms = update(drawings, previous, out) if previous else build(drawings, None, out)
     review_xlsx = os.path.splitext(out)[0] + "_review.xlsx"
     write_review(drawings, review, review_xlsx)
     pdf = os.path.splitext(out)[0] + "_review.pdf"
-    say(len(paths) + 1, total, "Drawing the review PDF")
+    say(n + 1, n + 2, "Drawing the review PDF")
     review_pdf(drawings, pdf)
-    say(total, total, "Done")
+    say(n + 2, n + 2, "Done")
     return dict(out=out, pdf=pdf, review_xlsx=review_xlsx, review=review, skipped=errors, floors=floors, rooms=rooms,
                 project=next((d["project"] for d in drawings if d["project"]), ""),
                 drawings=[dict(file=os.path.basename(d["path"]), title=d["title"], dwg=d["dwg"], rev=d["rev"],
-                               floors=[floor_name(k) for k in d["keys"]]) for d in drawings])
+                               floors=[floor_name(k) for k in d["keys"]], changes=len(d.get("changes", ()))) for d in drawings])
+
+
+def run(pdfdir, out, previous=None, progress=None):
+    """Build OUT and OUT_review.pdf in one go (no check screen); progress(step, total, message) is called as work proceeds."""
+    if previous and os.path.abspath(previous) == os.path.abspath(out):
+        raise SystemExit("That's your current matrix file. Choose a different name for the new one.")
+    drawings, errors, _ = analyse(pdfdir, previous, progress)
+    return finish(drawings, errors, out, previous, progress)
 
 
 # ---------- revision diff (F11) ----------

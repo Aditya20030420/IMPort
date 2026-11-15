@@ -274,3 +274,34 @@ assert rooms["COMMON AREA"]["Telephone"] == 1                                   
 rooms2, g2, _, _ = tally.assign(syms[:3] + syms[5:8] + syms[9:], [], True, None, [(5, 0, 0), (6, 0, 0), (7, 0, 0)])
 assert g2 == ["GUEST ROOM NO. 01", "GUEST ROOM NO. 02", "GUEST ROOM NO. 03"]
 print("level 3 rules ok")
+
+# --- counting from the drawing only: tags and shapes together, symbols off the sheet, hist similarity ---
+S2 = lambda item, x, y: tally.Sym("", item, x, y, 1.0)
+tagged = [S2("IPTV", 0, 0), S2("IPTV", 16, 7), S2("Data", 300, 300)]
+shaped = [S2("IPTV", 1, 1), S2("IPTV", 500, 500), S2("Data", 301, 299)]
+u, c = tally.merge_found(tagged, shaped)
+assert len(u) == 4 and c["IPTV"] == (2, 2) and c["Data"] == (1, 1)   # one-to-one: two back-to-back tags stay two; a shape-only find is added
+u, c = tally.merge_found([], [S2("CO-AX", 5, 5), S2("CO-AX", 90, 90)])
+assert len(u) == 2                                                    # a symbol with no tag is counted from its shape
+doc = tally.fitz.open(); pg = doc.new_page(width=600, height=400)
+pg.draw_rect(tally.fitz.Rect(20, 20, 580, 380)); pg.draw_rect(tally.fitz.Rect(100, 100, 150, 150))
+fr = tally.sheet_frame(pg.get_cdrawings(), pg.rotation_matrix, pg.rect)
+assert fr is not None and abs(fr.x0 - 20) < 1 and abs(fr.y1 - 380) < 1                 # the border, not the small box
+assert tally.hist_sim(tally.collections.Counter({"a": 4, "b": 1}), tally.collections.Counter({"a": 8, "b": 2})) > 0.99
+assert tally.hist_sim(tally.collections.Counter({"a": 4}), tally.collections.Counter({"b": 4})) == 0
+print("drawing-only counting ok")
+
+# check screen: hand corrections rebuild the counts, outdoor/wet rooms
+S = tally.Sym
+d0 = dict(path="x.pdf", keys=["FIRST"], size=(500, 500), lost=[(300.0, 300.0)], bsyms=[], unused=[], legend={},
+          ctx=dict(labels=[("HE TOILET", R(100, 100, 140, 110), 9, True), ("LOBBY", R(200, 100, 240, 110), 9, True)], walls=None, glabels=[], far=None),
+          syms=[S("D", "Data", 205, 120, 9), S("WIFI", "Indoor WiFi", 102, 112, 9), S("D", "Data", 210, 125, 9)])
+d0.update(tally.summarize(d0))
+assert d0["rooms"]["LOBBY"]["Indoor WiFi"] == 1 and "HE TOILET" not in d0["rooms"]     # a Wi-Fi point is never in a toilet
+assert any("not part of any symbol" in f for f in d0["flags"])
+e0 = tally.recount(d0, remove=[2], add=[("Telephone", 300, 300), (tally.BATH, 50, 50)], resolved=[])
+assert e0["items"] == {"Indoor WiFi": 1, "Telephone": 1, "Data": 1} and e0["bath"] == 1 and e0["lost"] == []
+assert [c[0] for c in e0["changes"]] == ["Removed", "Added", "Added"] and not any("not part of any" in f for f in e0["flags"])
+d0["syms"].append(S("", "Outdoor WiFi", 90, 90, 0)); d0.update(tally.summarize(d0))
+assert d0["rooms"]["COMMON AREA"]["Outdoor WiFi"] == 1                                   # outdoor only in an outdoor area
+print("check screen ok")
