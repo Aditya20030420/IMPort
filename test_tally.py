@@ -217,6 +217,7 @@ for _ in range(50):
     time.sleep(.2)
 assert open(exe).read().startswith("echo new") and not os.path.exists(new), "swap failed"
 assert os.path.exists(os.path.join(d, "ran.txt")), "new version was not relaunched"
+assert "/T" not in open(updater._setup_script("s.exe", "IMPort.exe")).read().split("taskkill")[1].split(chr(10))[0]  # the script is a child of IMPort: killing the tree would kill the script
 print("updater ok")
 
 d, p = os.environ.get("TALLY_DRAWINGS"), os.environ.get("TALLY_PREVIOUS")

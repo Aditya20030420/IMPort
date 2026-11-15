@@ -109,7 +109,8 @@ start "" "{exe}"
 def _setup_script(setup, exe):
     """A batch file that ends every running copy of IMPort, runs the downloaded installer quietly, waits for it, and
     starts IMPort again. A copy left running (even one with no window) makes the installer give up, so it is ended
-    here first, with retries. If a copy can't be ended or the installer fails, the reason goes into FAILED for the next
+    here first, with retries. No /T: this script is itself a child of IMPort, and killing the whole tree killed it too,
+    so the installer never ran and IMPort never came back. If a copy can't be ended or the installer fails, the reason goes into FAILED for the next
     start to show, and the details into IMPort-update.log and IMPort-setup.log in the temp folder."""
     name = os.path.basename(exe)
     return _script(rf"""set "LOG=%TEMP%\IMPort-update.log"
@@ -120,7 +121,7 @@ echo %date% %time% updating > "%LOG%"
 ping 127.0.0.1 -n 3 >nul
 set n=0
 :kill
-"%SystemRoot%\System32\taskkill.exe" /F /T /IM "{name}" >> "%LOG%" 2>&1
+"%SystemRoot%\System32\taskkill.exe" /F /IM "{name}" >> "%LOG%" 2>&1
 ping 127.0.0.1 -n 3 >nul
 "%SystemRoot%\System32\tasklist.exe" /FI "IMAGENAME eq {name}" 2>nul | "%SystemRoot%\System32\find.exe" /I "{name}" >nul
 if errorlevel 1 goto install

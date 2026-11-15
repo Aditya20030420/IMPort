@@ -48,7 +48,7 @@ procedure EndRunningCopies();
 var
   Code: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM IMPort.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM IMPort.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 function InitializeSetup(): Boolean;
