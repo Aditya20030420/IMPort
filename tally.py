@@ -13,13 +13,38 @@ columns (CCTV, panic, ACS, plates, risers, racks, switches) are carried from --p
 floor and room name. Anything uncertain is listed in the "Tally Review" sheet, and
 OUT_review.pdf draws every symbol -> room link so the assignment can be checked by eye.
 """
-import collections, difflib, glob, math, os, re, sys
+import collections, difflib, glob, importlib, math, os, re, sys
 from copy import copy
 
-import numpy as np, openpyxl, pymupdf as fitz
-from openpyxl.styles import Font
-from scipy.optimize import linear_sum_assignment
-from scipy.spatial import cKDTree
+import numpy as np, pymupdf as fitz
+
+
+class _Lazy:
+    """A module imported on first use. openpyxl and scipy take about four seconds to import and are not needed to show
+    IMPort's window, so they load in the background (preload) while the window opens."""
+    def __init__(self, name):
+        self._name = name
+
+    def __getattr__(self, attr):
+        return getattr(importlib.import_module(self._name), attr)
+
+
+openpyxl = _Lazy("openpyxl")
+
+
+def linear_sum_assignment(*a, **k):
+    from scipy.optimize import linear_sum_assignment as f
+    return f(*a, **k)
+
+
+def cKDTree(*a, **k):
+    from scipy.spatial import cKDTree as c
+    return c(*a, **k)
+
+
+def preload():
+    """Import the slow libraries now, so the first drawing doesn't wait for them."""
+    import openpyxl.styles, scipy.optimize, scipy.spatial  # noqa: F401
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.xlsx")
 TAGS = {"D": "Data", "TEL": "Telephone", "WIFI": "Indoor WiFi", "DS": "Digital Signage", "IPTV": "IPTV", "WAP": "In-Room WiFi"}
@@ -1414,7 +1439,7 @@ def write_review(drawings, review, path):
         rs.append([row[0], plain[row[1]]] + row[2:])
     for row in (1, len(drawings) + 3):
         for c in rs[row]:
-            c.font = Font(bold=True)
+            c.font = openpyxl.styles.Font(bold=True)
     for col, w in zip("ABCDEFGH", (34, 26, 30, 9, 12, 9, 9, 90)):
         rs.column_dimensions[col].width = w
     rs.auto_filter.ref = f"A{len(drawings) + 3}:H{rs.max_row}"
@@ -1428,7 +1453,7 @@ def write_review(drawings, review, path):
     if ch.max_row == 1:
         ch.append(["No hand changes: every count is what IMPort found on the drawing."])
     for c in ch[1]:
-        c.font = Font(bold=True)
+        c.font = openpyxl.styles.Font(bold=True)
     for col, w in zip("ABCDE", (40, 26, 22, 30, 16)):
         ch.column_dimensions[col].width = w
     wb.save(path)

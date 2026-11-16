@@ -281,6 +281,7 @@ def run_window():
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
     flask.cli.show_server_banner = lambda *a, **k: None
     threading.Thread(target=lambda: app.run(host="127.0.0.1", port=port, threaded=True), daemon=True).start()
+    threading.Thread(target=tally.preload, daemon=True).start()  # the slow libraries load while the window opens
     for _ in range(100):  # wait (up to 10 s) for the server before the window asks for the page
         if socket.socket().connect_ex(("127.0.0.1", port)) == 0:
             break
@@ -311,4 +312,5 @@ if __name__ == "__main__":
     print(f"IMPort is running at {url}\nKeep this window open while you use it; close it to stop.", flush=True)
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request (the page polls every second)
     flask.cli.show_server_banner = lambda *a, **k: None  # the two lines above say all the user needs
+    threading.Thread(target=tally.preload, daemon=True).start()
     app.run(host="127.0.0.1", port=PORT, threaded=True)
