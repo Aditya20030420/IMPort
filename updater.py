@@ -126,13 +126,11 @@ ping 127.0.0.1 -n 3 >nul
 "%SystemRoot%\System32\tasklist.exe" /FI "IMAGENAME eq {name}" 2>nul | "%SystemRoot%\System32\find.exe" /I "{name}" >nul
 if errorlevel 1 goto install
 set /a n+=1
-if %n% lss 5 goto kill
-echo a copy of {name} could not be ended >> "%LOG%"
-echo A copy of IMPort is still running and could not be ended. End IMPort in Task Manager, then update again.> "%FAIL%"
-goto relaunch
+if %n% lss 3 goto kill
+echo a copy of {name} could not be ended, running the installer anyway >> "%LOG%"
 :install
-start /wait "" "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=%TMPS%\IMPort-setup.log
-if errorlevel 1 echo The installer did not finish. Its log is IMPort-setup.log in the temp folder.> "%FAIL%"
+start /wait "" "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS /LOG=%TMPS%\IMPort-setup.log
+if errorlevel 1 echo The installer could not finish. If IMPort will not close, restart the PC once and update again. Details: IMPort-setup.log in the temp folder.> "%FAIL%"
 :relaunch
 start "" "{exe}"
 del "{setup}"
