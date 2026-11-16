@@ -142,6 +142,15 @@ def recount_one(job):
                    rooms=room_table(r), names=room_names(r), items=dict(r["items"], **({tally.BATH: r["bath"]} if r["bath"] else {})))
 
 
+@app.post("/api/job/<job>/reopen")
+def reopen(job):
+    """Back from the results to the check screen: the drawings are still held, so the counts can be changed and built again."""
+    j = JOBS.get(job) or abort(404)
+    j.get("drawings") or abort(409)
+    j.update(stage="check", result=None, error=None)
+    return jsonify(check=check_view(j["drawings"]), items=list(tally.ITEMS) + [tally.BATH])
+
+
 @app.get("/api/job/<job>/page/<int:i>.png")
 def page_image(job, i):
     """The drawing as a picture for the check screen, drawn on first request, in the sheet's own orientation."""

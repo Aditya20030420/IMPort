@@ -414,6 +414,56 @@ td.chg{background:rgba(245,158,11,.07)}
 .dropall{position:fixed;inset:0;z-index:30;display:none;place-items:center;background:rgba(15,23,42,.55);color:#fff;font:700 22px Sora,Inter,sans-serif;pointer-events:none}
 .dropall.on{display:grid}
 </style>
+<style>/* navigation, check workspace, results */
+.bar__in{display:flex;align-items:center;gap:16px}
+.steps{display:flex;align-items:center;gap:6px;margin-left:auto}
+.steps span{width:22px;height:2px;border-radius:2px;background:var(--line-2)}
+.steps button{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:default;min-height:36px}
+.steps button i{font-style:normal;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--bg);border:1px solid var(--line-2);font:700 11px Sora,Inter,sans-serif}
+.steps button.on{color:var(--ink);background:var(--purple-50);border-color:var(--purple)}
+.steps button.on i{background:var(--purple);border-color:var(--purple);color:#fff}
+.steps button.done{color:var(--ok)}
+.steps button.done i{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
+.steps button.go{cursor:pointer}
+.steps button.go:hover{border-color:var(--line-2);background:var(--bg)}
+.bar__in .theme{margin-left:0}
+@media (max-width:760px){.steps button{padding:6px}.steps button b{display:none}.steps span{width:10px}}
+.dark .steps button.on{color:#fff}
+.dark .steps button.on i{color:#0f172a}
+.res__act{display:flex;gap:10px;flex-wrap:wrap}
+
+.chk{grid-template-columns:230px minmax(0,1fr)}
+.chk__list{position:sticky;top:76px}
+.seg{display:inline-flex;padding:3px;border:1px solid var(--line-2);border-radius:12px;background:var(--bg);gap:2px}
+.seg__b{min-height:36px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:600;cursor:pointer}
+.seg__b[aria-pressed="true"]{background:var(--purple);color:#fff}
+.dark .seg__b[aria-pressed="true"]{color:#0f172a}
+.addpick{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);transition:opacity .15s}
+.addpick.off{opacity:.45}
+.chk__tools{gap:14px}
+.chk__sum{gap:8px}
+.chk__sum span{display:inline-flex;align-items:center;gap:7px;padding:4px 11px 4px 9px;font-size:13px}
+.chk__sum span::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c,#888);flex:none}
+.chk__view{max-height:none;height:clamp(380px,calc(100vh - 360px),780px)}
+.chk__rooms{border:1px solid var(--line-2);border-radius:12px;padding:0 14px}
+.chk__rooms summary{cursor:pointer;padding:12px 0;font-weight:600;color:var(--ink);list-style:none;display:flex;align-items:center;gap:8px}
+.chk__rooms summary::before{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.chk__rooms[open] summary::before{transform:rotate(45deg)}
+.chk__rooms .tablewrap{margin:0 0 14px}
+.chk__go{position:sticky;bottom:0;z-index:6;margin:18px -24px -64px;padding:12px 24px;justify-content:space-between;background:color-mix(in srgb,var(--bg) 86%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line-2)}
+.chk__go #chkGo{order:2;min-width:300px}
+.chk__go .help{order:1;flex:1}
+@media (max-width:860px){.chk__list{position:static}.chk__go{margin:18px -16px -40px;padding:12px 16px}.chk__go #chkGo{min-width:0;width:100%}}
+</style>
+<style>
+.chk__top{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.chk__zoom{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.chk__flags{display:block;padding:0 14px}
+.chk__flags summary{cursor:pointer;padding:10px 0;font-weight:600;list-style:none}
+.chk__flags summary::before{content:"!";display:inline-grid;place-items:center;width:18px;height:18px;margin-right:8px;border-radius:50%;background:var(--warn);color:var(--warn-bg);font-size:12px;font-weight:800}
+.chk__flags ul{margin:0 0 12px;padding-left:18px;display:grid;gap:6px}
+.chk__flags[open] summary{border-bottom:1px solid rgba(143,67,8,.25);margin-bottom:8px}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -443,6 +493,11 @@ td.chg{background:rgba(245,158,11,.07)}
 <path d="M44 228 H263 V400 M316 276 V400 M316 235 H404" fill="none" stroke="#ffffff" stroke-width="22"/>
 <path d="M44 104 H404 V400 H44 Z" fill="none" stroke="#ffffff" stroke-width="30" stroke-linejoin="miter"/>
 <rect x="84" y="276" width="140" height="96" rx="10" fill="#f5821f"/><rect x="132" y="128" width="64" height="84" rx="12" fill="#f5821f"/></g></svg><span class="brand__t"><span class="brand__n"><b>IMP</b>ort<span class="brand__v" id="ver" hidden></span></span><span class="brand__s">by IMPCE Consultants</span></span></a>
+    <nav class="steps" id="steps" aria-label="Progress">
+      <button type="button" data-step="1"><i>1</i><b>Add drawings</b></button><span></span>
+      <button type="button" data-step="2"><i>2</i><b>Check counts</b></button><span></span>
+      <button type="button" data-step="3"><i>3</i><b>Download</b></button>
+    </nav>
     <button class="theme" id="themeBtn" type="button" aria-label="Switch to dark mode"><svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg></button>
   </div>
 </header>
@@ -454,7 +509,6 @@ td.chg{background:rgba(245,158,11,.07)}
     <div class="lead">
       <h1 id="setup-h">Drawings in, port matrix out</h1>
       <p>Add your drawings and your current matrix. IMPort counts every symbol from the drawing itself and you check it before the Excel is written.</p>
-      <ol class="flow" aria-label="How it works"><li>Add the drawings</li><li>Check the counts on the plan</li><li>Download the Excel</li></ol>
     </div>
     <div id="err" class="alert alert--bad" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
@@ -519,22 +573,24 @@ td.chg{background:rgba(245,158,11,.07)}
   <section id="check" hidden aria-labelledby="chk-h">
     <div class="lead">
       <h1 id="chk-h">Check the counts</h1>
-      <p>Every symbol IMPort counted is circled on the plan. Click a circle to remove a wrong one. Pick an item below, then click the plan to add one IMPort missed. Marks IMPort could not read are boxed in amber and must be settled before the Excel is built.</p>
+      <p>Every counted symbol is circled on the plan. Click one to see its room, change the room or remove it. Amber boxes are marks IMPort could not read: settle each one before building the Excel.</p>
     </div>
     <div id="chkErr" class="alert alert--bad" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
     <div class="chk">
       <nav class="card chk__list" id="chkList" aria-label="Drawings"></nav>
       <div class="card chk__main">
-        <div class="chk__tools" id="chkTools" role="group" aria-label="What a click on the plan does"></div>
+        <div class="chk__top">
+          <div class="chk__tools" id="chkTools" role="group" aria-label="What a click on the plan does"></div>
+          <div class="chk__zoom"><span class="lbl">Zoom</span>
+            <button class="chip" type="button" id="zOut" aria-label="Zoom out">-</button><span class="num" id="zVal"></span>
+            <button class="chip" type="button" id="zIn" aria-label="Zoom in">+</button></div>
+        </div>
         <div class="chk__sum num" id="chkSum"></div>
-        <ul class="chk__flags" id="chkFlags" hidden></ul>
         <div class="chk__sel" id="chkSel"></div>
-        <div class="chk__tools"><span class="lbl">Zoom</span>
-          <button class="chip" type="button" id="zOut" aria-label="Zoom out">-</button><span class="num" id="zVal"></span>
-          <button class="chip" type="button" id="zIn" aria-label="Zoom in">+</button></div>
         <div class="chk__view" id="chkView"><div class="chk__stage" id="chkStage"><img id="chkImg" alt="Drawing" draggable="false"><svg id="chkSvg" aria-label="Counted symbols"></svg></div></div>
+        <details class="chk__flags" id="chkFlagsBox" hidden><summary id="chkFlagsSum"></summary><ul id="chkFlags"></ul></details>
         <ul class="chk__marks" id="chkMarks"></ul>
-        <div class="tablewrap"><table class="rooms" id="chkRooms" aria-label="Rooms and what is counted in each"></table></div>
+        <details class="chk__rooms" open><summary>Rooms and what is counted in each</summary><div class="tablewrap"><table class="rooms" id="chkRooms" aria-label="Rooms and what is counted in each"></table></div></details>
       </div>
     </div>
     <div class="chk__go">
@@ -550,7 +606,8 @@ td.chg{background:rgba(245,158,11,.07)}
         <h1 id="res-h"></h1>
         <p id="resSub"></p>
       </div>
-      <button class="btn btn--line" type="button" id="again"><svg class="ico"><use href="#i-reset"/></svg>Start over</button>
+      <div class="res__act"><button class="btn btn--line" type="button" id="editCounts"><svg class="ico"><use href="#i-diff"/></svg>Edit counts</button>
+      <button class="btn btn--line" type="button" id="again"><svg class="ico"><use href="#i-reset"/></svg>Start over</button></div>
     </div>
     <div id="skipped" class="alert alert--warn" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
@@ -723,7 +780,31 @@ $("#clearD").onclick = () => { drawings = []; renderSetup(); };
 $("#outName").oninput = () => { nameTouched = true; };
 
 /* ---------- run + progress ---------- */
-function view(id) { for (const s of ["setup", "progress", "check", "results"]) $("#" + s).hidden = s !== id; window.scrollTo({top: 0}); requestAnimationFrame(() => window.scrollTo({top: 0})); }
+function view(id) { for (const s of ["setup", "progress", "check", "results"]) $("#" + s).hidden = s !== id; window.scrollTo({top: 0}); requestAnimationFrame(() => window.scrollTo({top: 0})); setStep(id); }
+/* the three steps in the bar: where you are, what is done, and a way back to the earlier ones */
+function setStep(id) {
+  const at = id === "setup" ? 1 : id === "check" ? 2 : id === "results" ? 3 : (typeof chk !== "undefined" && chk && chk.writing ? 3 : 1);
+  document.querySelectorAll("#steps button").forEach(b => {
+    const n = +b.dataset.step;
+    b.classList.toggle("on", n === at); b.classList.toggle("done", n < at);
+    const go = (n === 1 && id !== "setup" && id !== "progress") || (n === 2 && id === "results");
+    b.classList.toggle("go", go); b.setAttribute("aria-current", n === at ? "step" : "false");
+    b.title = go ? (n === 1 ? "Start over with new drawings" : "Go back and edit the counts") : "";
+  });
+}
+$("#steps").onclick = e => {
+  const b = e.target.closest("button.go"); if (!b) return;
+  if (b.dataset.step === "1") askClear(true); else reopenCheck();
+};
+async function reopenCheck() {  // back from the results to the check screen, with every change still in place
+  try {
+    const r = await fetch(`/api/job/${job}/reopen`, {method: "POST"});
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "Couldn't reopen the check");
+    if (chk && chk.job === job) { chk.writing = false; view("check"); drawCheck(); }
+    else showCheck(j);
+  } catch (e) { alert(e.message); }
+}
+$("#editCounts").onclick = reopenCheck;
 
 $("#run").onclick = async () => {
   const fd = new FormData();
@@ -783,13 +864,14 @@ const nice = k => NICE[k] || k;
 let chk = null;
 
 function showCheck(j) {
-  chk = {job, items: j.items, ds: j.check, ed: {}, live: {}, cur: 0, tool: "", zoom: 0.6, sel: null};
+  chk = {job, items: j.items, ds: j.check, ed: {}, live: {}, cur: 0, tool: "", zoom: 0.6, sel: null, writing: false};
   chk.ds.forEach(d => { chk.ed[d.i] = {remove: new Set(), add: [], ignored: [], move: {}}; });
   const first = chk.ds.findIndex(d => d.lost.length);
   chk.cur = first < 0 ? 0 : first;
-  $("#chkTools").innerHTML = `<span class="lbl">A click on the plan:</span>` +
-    [["", "Selects a symbol"], ...chk.items.map(k => [k, "Adds " + nice(k)])]
-      .map(([k, l]) => `<button class="chip" type="button" data-tool="${esc(k)}" aria-pressed="${k === ""}">${esc(l)}</button>`).join("");
+  $("#chkTools").innerHTML = `<div class="seg" role="group" aria-label="What a click on the plan does">
+      <button type="button" class="seg__b" data-mode="select" aria-pressed="true">Select or remove</button>
+      <button type="button" class="seg__b" data-mode="add" aria-pressed="false">Add a missed symbol</button></div>
+    <label class="addpick off">Add it as <select class="select" id="addItem">${chk.items.map(k => `<option value="${esc(k)}">${esc(nice(k))}</option>`).join("")}</select></label>`;
   $("#chkErr").hidden = true;
   view("check"); drawCheck();
 }
@@ -817,11 +899,13 @@ function drawCheck() {
     const st = n ? `<span class="st-look">${n} mark${n > 1 ? "s" : ""} to look at</span>` : ch ? `<span class="st-edit">${ch} hand change${ch > 1 ? "s" : ""}</span>` : `<span class="st-ok">Nothing to settle</span>`;
     return `<button class="chk__item" type="button" data-d="${i}" aria-current="${i === chk.cur}"><b>${esc(x.file)}</b><small>${esc(x.floors.join(", "))}</small><small>${st}</small></button>`;
   }).join("");
-  document.querySelectorAll("#chkTools .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.tool === chk.tool));
+  document.querySelectorAll("#chkTools .seg__b").forEach(c => c.setAttribute("aria-pressed", (c.dataset.mode === "add") === !!chk.tool));
+  document.querySelector("#chkTools .addpick").classList.toggle("off", !chk.tool);
   const cnt = L ? L.items : d.items, was = d.items;
   const keys = [...new Set([...Object.keys(was), ...Object.keys(cnt)])].sort((a, b) => chk.items.indexOf(a) - chk.items.indexOf(b));
-  $("#chkSum").innerHTML = keys.map(k => `<span class="${(cnt[k] || 0) !== (was[k] || 0) ? "chg" : ""}">${esc(nice(k))} <b>${cnt[k] || 0}</b>${(cnt[k] || 0) !== (was[k] || 0) ? ` (was ${was[k] || 0})` : ""}</span>`).join("");
-  const fl = $("#chkFlags"); fl.hidden = !d.flags.length; fl.innerHTML = d.flags.map(f => `<li>${esc(f)}</li>`).join("");
+  $("#chkSum").innerHTML = keys.map(k => `<span style="--c:${COLORS[k] || "#888"}" class="${(cnt[k] || 0) !== (was[k] || 0) ? "chg" : ""}">${esc(nice(k))} <b>${cnt[k] || 0}</b>${(cnt[k] || 0) !== (was[k] || 0) ? ` (was ${was[k] || 0})` : ""}</span>`).join("");
+  $("#chkFlagsBox").hidden = !d.flags.length; $("#chkFlagsSum").textContent = `${d.flags.length} note${d.flags.length > 1 ? "s" : ""} from IMPort about this drawing`;
+  $("#chkFlags").innerHTML = d.flags.map(f => `<li>${esc(f)}</li>`).join("");
   $("#zVal").textContent = Math.round(chk.zoom * 100) + "%";
   const st = $("#chkStage"); st.style.width = d.w * chk.zoom + "px"; st.style.height = d.h * chk.zoom + "px";
   st.classList.toggle("is-look", chk.tool === "");
@@ -867,7 +951,8 @@ function drawCheck() {
   $("#chkHint").textContent = open ? `${open} unreadable mark${open > 1 ? "s" : ""} still to settle (amber boxes). The Excel can't be built until each is counted or marked as not a symbol.` : "Everything is settled. The Excel is built from exactly the counts and rooms you see here.";
 }
 $("#chkList").onclick = e => { const b = e.target.closest("[data-d]"); if (b) { chk.cur = +b.dataset.d; chk.sel = null; drawCheck(); $("#chkView").scrollTo(0, 0); if (edited(chk.ds[chk.cur]) && !chk.live[chk.cur]) refresh(); } };
-$("#chkTools").onclick = e => { const b = e.target.closest("[data-tool]"); if (b) { chk.tool = b.dataset.tool; drawCheck(); } };
+$("#chkTools").onclick = e => { const b = e.target.closest("[data-mode]"); if (b) { chk.tool = b.dataset.mode === "add" ? $("#addItem").value : ""; drawCheck(); } };
+$("#chkTools").onchange = e => { if (e.target.id === "addItem") { chk.tool = e.target.value; drawCheck(); } };
 $("#zIn").onclick = () => { chk.zoom = Math.min(2, chk.zoom * 1.25); drawCheck(); };
 $("#zOut").onclick = () => { chk.zoom = Math.max(0.15, chk.zoom / 1.25); drawCheck(); };
 $("#chkSvg").onclick = e => {
@@ -916,13 +1001,13 @@ $("#chkGo").onclick = async () => {
     const r = await fetch(`/api/job/${chk.job}/confirm`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({edits})});
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || "Couldn't build the Excel");
-    seen = []; view("progress"); progress(0, 1, "Writing the Excel"); poll(chk.job);
+    seen = []; chk.writing = true; view("progress"); progress(0, 1, "Writing the Excel"); poll(chk.job);
   } catch (err) { $("#chkErr").hidden = false; $("#chkErr span").textContent = err.message; $("#chkGo").disabled = false; }
 };
 
 /* Start over: ask, then put IMPort back exactly as it was when it opened */
 function resetAll() {
-  drawings = []; previous = null; nameTouched = false; res = null; job = null; seen = []; fType = "look";
+  drawings = []; previous = null; nameTouched = false; res = null; job = null; seen = []; fType = "look"; chk = null;
   for (const id of ["#inFiles", "#inFolder", "#inPrev", "#fText"]) $(id).value = "";
   $("#outName").value = "port_matrix";
   showErr("");
@@ -1091,7 +1176,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => {
 /* reopen a finished tally after a refresh */
 const h = /#job=(\w+)/.exec(location.hash);
 if (h) { view("progress"); progress(0, 1, "Loading results"); poll(h[1]); }
-renderSetup();
+renderSetup(); setStep(h ? "progress" : "setup");
 
 /* in IMPort's own window "Open in a new tab" has no tab to open, so the PC's PDF app opens the file instead */
 let inWindow = false;
