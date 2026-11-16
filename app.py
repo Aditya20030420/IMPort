@@ -245,6 +245,38 @@ def free_port(preferred):
             s.close()
 
 
+def leftover_pids(tasklist_csv, me, parent):
+    """PIDs of every IMPort.exe in `tasklist /FO CSV /NH` output except this process and the launcher that started it."""
+    out = []
+    for line in tasklist_csv.splitlines():
+        cols = [c.strip('"') for c in line.split('","')]
+        if len(cols) > 1 and cols[0].lower() == "import.exe" and cols[1].isdigit() and int(cols[1]) not in (me, parent):
+            out.append(int(cols[1]))
+    return out
+
+
+def end_leftovers():
+    """This copy holds the single-instance lock, so any other IMPort.exe is a leftover of an earlier run (a hidden one that
+    survived its window closing). Left alone it makes the installer refuse to update, so end it."""
+    import subprocess
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq IMPort.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                             creationflags=0x08000000, timeout=15).stdout
+        for pid in leftover_pids(out, os.getpid(), os.getppid()):
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, creationflags=0x08000000, timeout=15)
+    except Exception:  # never stop IMPort from opening over this
+        pass
+
+
+def quit_now():
+    """Leave for good: the window is gone, so end every thread of this process at once. Waiting for webview.start() to
+    return is what left hidden copies running."""
+    try:
+        purge()  # the client files copied for this run
+    finally:
+        os._exit(0)
+
+
 def run_window():
     """IMPort in its own window (what the exe does): no terminal, no browser tab. Closing the window quits."""
     global WINDOW
@@ -272,6 +304,8 @@ def run_window():
         subprocess.run(["taskkill", "/F", "/T", "/IM", "IMPort.exe", "/FI", f"PID ne {os.getpid()}", "/FI", f"PID ne {os.getppid()}"],
                        capture_output=True, creationflags=0x08000000)
         time.sleep(1)
+    if getattr(sys, "frozen", False):
+        end_leftovers()
     port = free_port(PORT)
     ORIGINS.clear()
     ORIGINS.update({f"http://127.0.0.1:{port}", f"http://localhost:{port}"})
@@ -287,12 +321,27 @@ def run_window():
             break
         time.sleep(.1)
     webview.settings["ALLOW_DOWNLOADS"] = True  # the result files are saved through a normal Save dialog
-    webview.create_window("IMPort", f"http://127.0.0.1:{port}", width=1280, height=860, min_size=(900, 600))
+    win = webview.create_window("IMPort", f"http://127.0.0.1:{port}", width=1280, height=860, min_size=(900, 600))
+    win.events.closed += quit_now  # the moment the window closes, the whole program ends
+
+    def watchdog():  # if the window is gone but the program somehow isn't, end it
+        seen, gone = False, 0
+        while True:
+            time.sleep(2)
+            h, pid = u32.FindWindowW(None, "IMPort"), ctypes.c_ulong(0)
+            if h:
+                u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if h and pid.value == os.getpid():
+                seen, gone = True, 0
+            elif seen:
+                gone += 1
+                if gone >= 5:
+                    quit_now()
+    threading.Thread(target=watchdog, daemon=True).start()
     # A fixed profile folder, so the page keeps its light/dark choice (and no temp profile is left behind each run).
     profile = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "IMPort", "webview")
     webview.start(private_mode=False, storage_path=profile)
-    purge()  # the client files copied for this run
-    os._exit(0)
+    quit_now()
 
 
 if __name__ == "__main__":

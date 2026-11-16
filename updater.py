@@ -128,7 +128,7 @@ if errorlevel 1 goto install
 set /a n+=1
 if %n% lss 5 goto kill
 echo a copy of {name} could not be ended >> "%LOG%"
-echo A copy of IMPort is still running and cannot be closed. Restart the PC, then update again.> "%FAIL%"
+echo A copy of IMPort is still running and could not be ended. End IMPort in Task Manager, then update again.> "%FAIL%"
 goto relaunch
 :install
 start /wait "" "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=%TMPS%\IMPort-setup.log

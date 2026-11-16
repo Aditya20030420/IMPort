@@ -333,3 +333,9 @@ assert any(c[0].startswith("Room set to") for c in e1["changes"])
 e2 = tally.recount(d0, add=[("Telephone", 5, 5, "gym")])
 assert e2["rooms"]["GYM"]["Telephone"] == 1
 print("rooms by hand ok")
+
+# leftover IMPort.exe processes: every one except this process and its launcher
+import app as _app
+_csv = '"IMPort.exe","3732","Console","1","9,000 K"\r\n"IMPort.exe","3304","Console","1","90,000 K"\r\n"IMPort.exe","500","Console","1","9,000 K"\r\n"notepad.exe","7","Console","1","1 K"\r\n'
+assert _app.leftover_pids(_csv, 3304, 500) == [3732] and _app.leftover_pids("INFO: No tasks are running.", 1, 2) == []
+print("leftovers ok")
