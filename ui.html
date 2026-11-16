@@ -464,6 +464,39 @@ td.chg{background:rgba(245,158,11,.07)}
 .chk__flags ul{margin:0 0 12px;padding-left:18px;display:grid;gap:6px}
 .chk__flags[open] summary{border-bottom:1px solid rgba(143,67,8,.25);margin-bottom:8px}
 </style>
+<style>/* results in plain words */
+.next{padding:22px 24px;margin-bottom:18px}
+.next__h{font-size:17px;margin-bottom:14px}
+.next__l{list-style:none;margin:0;padding:0;display:grid;gap:0;counter-reset:n}
+.next__l li{counter-increment:n;display:flex;align-items:center;gap:16px;padding:16px 0 16px 46px;position:relative;border-top:1px solid var(--line-2)}
+.next__l li:first-child{border-top:0;padding-top:4px}
+.next__l li::before{content:counter(n);position:absolute;left:0;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--purple-50);color:var(--purple);border:1px solid var(--purple);font:700 14px Sora,Inter,sans-serif}
+.next__l li:first-child::before{top:calc(50% + 2px)}
+.next__t{flex:1;min-width:0;display:grid;gap:2px}
+.next__t b{font-size:15.5px;color:var(--ink)}
+.next__t span{font-size:13.5px;color:var(--muted)}
+.next .opt{font-style:normal;font-size:11.5px;font-weight:600;color:var(--muted);border:1px solid var(--line-2);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:middle}
+.next__b{display:flex;gap:8px;flex-wrap:wrap}
+.next .btn{width:auto;flex:none;white-space:nowrap}
+.next__l li{padding-top:14px;padding-bottom:14px}
+.todo{padding:20px 24px;margin-bottom:18px}
+.todo h2{font-size:17px;display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.todo__i{border:1px solid var(--line-2);border-left:4px solid var(--orange);border-radius:12px;padding:12px 16px;margin-bottom:10px}
+.todo__i.t-Sizing{border-left-color:var(--bad)}
+.todo__i.t-Room{border-left-color:var(--blue)}
+.todo__i.t-New,.todo__i.t-Plates,.todo__i.t-Carried,.todo__i.t-Names,.todo__i.t-Unused{border-left-color:var(--line-2)}
+.todo__t{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.todo__t b{color:var(--ink);font-size:14.5px}
+.todo__f,.todo__w{font-size:12px;color:var(--muted);border:1px solid var(--line-2);border-radius:999px;padding:1px 8px}
+.todo__i p{margin:6px 0 0;font-size:14px;color:var(--text);line-height:1.5}
+.todo__i small{display:block;margin-top:4px;color:var(--muted);font-size:12px}
+.todo__ok{display:flex;gap:10px;align-items:center;padding:14px 16px;border-radius:12px;background:var(--ok-bg);color:var(--ok);font-weight:600}
+.todo__more{margin-top:6px}
+.todo__more summary{cursor:pointer;padding:8px 0;font-weight:600;color:var(--muted)}
+.todo__more[open] summary{margin-bottom:8px}
+.dark .todo__ok{background:rgba(59,115,30,.25);color:#b7e59a}
+@media (max-width:760px){.next__l li{flex-wrap:wrap}.next__l li .btn{width:100%}}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -606,37 +639,39 @@ td.chg{background:rgba(245,158,11,.07)}
         <h1 id="res-h"></h1>
         <p id="resSub"></p>
       </div>
-      <div class="res__act"><button class="btn btn--line" type="button" id="editCounts"><svg class="ico"><use href="#i-diff"/></svg>Edit counts</button>
-      <button class="btn btn--line" type="button" id="again"><svg class="ico"><use href="#i-reset"/></svg>Start over</button></div>
+      <div class="res__act"><button class="btn btn--line" type="button" id="editCounts" title="Go back to the plan to change a count or a room, then build the Excel again"><svg class="ico"><use href="#i-diff"/></svg>Edit counts</button>
+      <button class="btn btn--line" type="button" id="again" title="Clear everything and begin with new drawings"><svg class="ico"><use href="#i-reset"/></svg>Start over</button></div>
     </div>
     <div id="skipped" class="alert alert--warn" role="alert" hidden><svg class="ico"><use href="#i-alert"/></svg><span></span></div>
 
-    <div class="files3">
-      <a class="card fcard fcard--main" id="dlX" href="#"><span class="fcard__i"><svg class="ico"><use href="#i-sheet"/></svg></span>
-        <span class="fcard__t"><b>Port matrix</b><span id="dlXname">Your Excel, with the counts filled in</span></span><span class="fcard__dl"><svg class="ico"><use href="#i-download"/></svg></span></a>
-      <a class="card fcard" id="dlR" href="#"><span class="fcard__i"><svg class="ico"><use href="#i-alert"/></svg></span>
-        <span class="fcard__t"><b>Check list</b><span>Everything worth a second look</span></span><span class="fcard__dl"><svg class="ico"><use href="#i-download"/></svg></span></a>
-      <a class="card fcard" id="dlP" href="#"><span class="fcard__i"><svg class="ico"><use href="#i-file"/></svg></span>
-        <span class="fcard__t"><b>Review PDF</b><span>Each outlet linked to its room</span></span><span class="fcard__dl"><svg class="ico"><use href="#i-download"/></svg></span></a>
+    <div class="card next">
+      <h2 class="next__h">What to do next</h2>
+      <ol class="next__l">
+        <li><div class="next__t"><b>Download your Excel</b><span>The counts and rooms you confirmed are already in it.</span></div>
+          <a class="btn btn--primary btn--lg" id="dlX" href="#"><svg class="ico"><use href="#i-download"/></svg>Download <span id="dlXname">port_matrix.xlsx</span></a></li>
+        <li><div class="next__t"><b id="nextLookT">Read what needs a look</b><span id="nextLookS"></span></div>
+          <a class="btn btn--line" id="goTodo" href="#todo">Show me</a></li>
+        <li><div class="next__t"><b>See where each outlet went <i class="opt">optional</i></b><span>The drawing with a line from every outlet to its room, and the notes as an Excel file.</span></div>
+          <span class="next__b"><a class="btn btn--line" id="dlP" href="#"><svg class="ico"><use href="#i-file"/></svg>Review PDF</a><a class="btn btn--line" id="dlR" href="#"><svg class="ico"><use href="#i-sheet"/></svg>Notes file</a></span></li>
+      </ol>
     </div>
 
-    <div class="stats">
-      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-layers"/></svg></span><span><span class="stat__k">Floors</span><span class="stat__v" id="sFloors"></span><span class="stat__s" id="sFloorsS"></span></span></button>
-      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-plug"/></svg></span><span><span class="stat__k">Outlets</span><span class="stat__v" id="sOutlets"></span><span class="stat__s">across all floors</span></span></button>
-      <button class="card stat" type="button" data-go="t-floors"><span class="stat__i"><svg class="ico"><use href="#i-diff"/></svg></span><span><span class="stat__k">Changed</span><span class="stat__v" id="sChanged"></span><span class="stat__s">vs the current matrix</span></span></button>
-      <button class="card stat" type="button" data-go="t-review" id="sReviewCard"><span class="stat__i"><svg class="ico"><use href="#i-alert"/></svg></span><span><span class="stat__k">To check</span><span class="stat__v" id="sReview"></span><span class="stat__s" id="sReviewS">see the list</span></span></button>
-    </div>
+    <section class="card todo" id="todo" aria-labelledby="todo-h">
+      <h2 id="todo-h">Things to look at <span class="pill num" id="todoN"></span></h2>
+      <div id="todoList"></div>
+      <details class="todo__more" id="todoMore"><summary>Also good to know <span class="num" id="moreN"></span></summary><div id="moreList"></div></details>
+    </section>
 
     <div class="card">
       <div class="tabs" role="tablist" aria-label="Results">
-        <button class="tab" role="tab" id="t-floors" aria-controls="p-floors" aria-selected="true">Floors</button>
-        <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="false" tabindex="-1">To check <span class="pill num" id="reviewPill"></span></button>
-        <button class="tab" role="tab" id="t-drawings" aria-controls="p-drawings" aria-selected="false" tabindex="-1">Drawings</button>
+        <button class="tab" role="tab" id="t-floors" aria-controls="p-floors" aria-selected="true">Counts by floor</button>
+        <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="false" tabindex="-1">All notes <span class="pill num" id="reviewPill"></span></button>
+        <button class="tab" role="tab" id="t-drawings" aria-controls="p-drawings" aria-selected="false" tabindex="-1">Drawings used</button>
         <button class="tab" role="tab" id="t-pdf" aria-controls="p-pdf" aria-selected="false" tabindex="-1">Review PDF</button>
       </div>
 
       <div class="panel" role="tabpanel" id="p-floors" aria-labelledby="t-floors">
-        <p class="help" style="margin:0 0 12px">Counts going into the Excel. Shaded cells changed from the current matrix; <span class="flag" aria-hidden="true" style="margin:0 2px 0 0"></span> means the legend differs from the drawing. Click a floor to see its rooms.</p>
+        <p class="help" style="margin:0 0 12px">These counts went into the Excel. Click a floor to see which room each outlet is in.</p>
         <div class="tablewrap"><table id="floorsT"></table></div>
       </div>
 
@@ -1028,25 +1063,35 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#confi
 /* ---------- results ---------- */
 const fileUrl = (name, dl) => `/api/file/${job}/${encodeURIComponent(name)}${dl ? "?download=1" : ""}`;
 
+const TODO_TITLE = {Sizing: "Fill in by hand", Drawing: "Check against the drawing", Room: "Check the rooms", New: "New rooms", Plates: "Wall plates were estimated",
+  Carried: "Copied from your matrix", Names: "Room names", Unused: "Not in the matrix"};
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function todoItem(x) {
+  let note = x.note, src = ""; const m = /^(\S.*?\.pdf): (.*)$/i.exec(note); if (m) { src = m[1]; note = m[2]; }
+  return `<div class="todo__i t-${x.type}"><div class="todo__t"><b>${esc(TODO_TITLE[x.type] || x.type)}</b>${x.floor ? `<span class="todo__f">${esc(x.floor)}</span>` : ""}${x.what ? `<span class="todo__w">${esc(x.what)}</span>` : ""}</div><p>${esc(note)}</p>${src ? `<small>${esc(src)}</small>` : ""}</div>`;
+}
+
 function showResults(r) {
   res = r;
   const rows = r.review.slice(1).map(x => ({floor: x[0], type: x[1], what: x[2], legend: x[3], plan: x[4], prev: x[5], now: x[6], note: x[7] || ""}));
   res.rows = rows;
   const counts = rows.filter(x => x.type === "Count");
   const issues = rows.filter(x => LOOK.has(x.type)), info = rows.filter(x => x.type !== "Count" && !LOOK.has(x.type));
-  const changes = counts.filter(x => x.note);
+  const outlets = counts.reduce((s, x) => s + (+x.now || 0), 0), hand = (r.drawings || []).reduce((s, d) => s + (d.changes || 0), 0);
   $("#res-h").textContent = r.project || "Port matrix";
-  $("#resSub").textContent = `${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"} counted into ${r.floors.length} floors`;
+  $("#resSub").textContent = `${plural(outlets, "outlet")} counted from ${plural(r.drawings.length, "drawing")}, on ${plural(r.floors.length, "floor")} (${r.floors.join(", ")})` +
+    (hand ? ` · ${plural(hand, "change")} made by hand` : "");
   $("#dlXname").textContent = r.out;
-  $("#sFloorsS").textContent = `from ${r.drawings.length} drawing${r.drawings.length === 1 ? "" : "s"}`;
   $("#dlX").href = fileUrl(r.out, true); $("#dlP").href = fileUrl(r.pdf, true); $("#dlR").href = fileUrl(r.review_xlsx, true);
-  $("#sFloors").textContent = r.floors.length;
-  $("#sOutlets").textContent = counts.reduce((s, x) => s + (+x.now || 0), 0).toLocaleString();
-  $("#sChanged").textContent = changes.length;
-  $("#sReview").textContent = issues.length;
-  $("#sReviewS").textContent = info.length ? `+ ${info.length} good to know` : "see the list";
-  $("#sReviewCard").classList.toggle("stat--warn", issues.length > 0);
-  $("#reviewPill").textContent = issues.length;
+  // what needs a person: the notes IMPort could not settle, in plain words
+  $("#todoN").textContent = issues.length || "";
+  $("#todoList").innerHTML = issues.length ? issues.map(todoItem).join("") : `<div class="todo__ok">${ico("check")}Nothing needs your attention. IMPort found no problems with this run.</div>`;
+  $("#todoMore").hidden = !info.length; $("#moreN").textContent = info.length ? `(${info.length})` : "";
+  $("#moreList").innerHTML = info.map(todoItem).join("");
+  $("#nextLookT").textContent = issues.length ? `Read the ${plural(issues.length, "thing")} to look at` : "Nothing needs a look";
+  $("#nextLookS").textContent = issues.length ? "Things IMPort could not work out for you, such as parts to fill in by hand." : "IMPort found no problems with this run.";
+  $("#goTodo").hidden = !issues.length;
+  $("#reviewPill").textContent = issues.length + info.length;
   const sk = $("#skipped"); sk.hidden = !r.skipped.length;
   sk.querySelector("span").textContent = r.skipped.length ? "Some drawings couldn't be read and were skipped: " + r.skipped.join(" · ") : "";
   renderFloors(rows, r.floors); renderFilters(rows); renderReview(); renderDrawings(r.drawings);
@@ -1055,6 +1100,7 @@ function showResults(r) {
   selectTab(t && document.getElementById("t-" + t[1]) ? "t-" + t[1] : "t-floors");
   view("results");
 }
+$("#goTodo").onclick = e => { e.preventDefault(); $("#todo").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"}); };
 
 function renderFloors(rows, floors) {
   const by = {};
@@ -1070,7 +1116,7 @@ function renderFloors(rows, floors) {
     return `<tr><td class="floor">${name}</td>${cols.map(([k]) => {
       const c = d[k]; if (!c) return `<td class="n zero">–</td>`;
       tot[k] += +c.now || 0;
-      const mismatch = c.legend !== "" && c.plan !== "" && +c.legend !== +c.plan;
+      const mismatch = false;  // the legend is not used for counting any more, so its quantities are not shown
       const was = c.note && c.prev !== "" ? `<span class="was">was <b>${esc(c.prev)}</b></span>` : "";
       const tip = mismatch ? ` title="Legend ${esc(c.legend)} · plan ${esc(c.plan)}"` : "";
       return `<td class="n${was ? " chg" : ""}"${tip}><span class="${+c.now ? "" : "zero"}">${esc(c.now)}</span>${mismatch ? `<span class="flag" role="img" aria-label="legend ${esc(c.legend)}, plan ${esc(c.plan)}"></span>` : ""}${was}</td>`;
