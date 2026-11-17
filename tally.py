@@ -337,6 +337,10 @@ def shape_syms(paths, M, rows, skip):
     return out
 
 
+WALLISH = re.compile(r"wall|door|glaz|glass|window|winw|^win$|\bcols?\b|partition", re.I)
+WALLSKIP = re.compile(r"panel|patt|low|finish|text|tag|dim|symb", re.I)
+
+
 class Walls:
     """Wall lines from the architect's wall layers, so an outlet isn't given to the room on the other side of a wall."""
     G = 25.0  # grid cell, pt
@@ -345,8 +349,8 @@ class Walls:
         segs = []
         for p in paths:
             layer = (p.get("layer") or "").rsplit("$", 1)[-1]  # nested CAD blocks: "BLOCK$0$I-(Hatch) Wall"
-            if not re.search(r"wall", layer, re.I) or re.search(r"panel|patt|low", layer, re.I):
-                continue
+            if not WALLISH.search(layer) or WALLSKIP.search(layer) or (re.search("hatch", layer, re.I) and not re.search("wall", layer, re.I)):
+                continue  # a hatch layer is not a wall, but "I-(Hatch) Wall" is
             for it in p["items"]:
                 if it[0] == "l":
                     segs.append((*it[1], *it[2]))
@@ -425,7 +429,7 @@ def room_labels(lines, known=()):
             out.append((name, r, max(z for _, z in keep), area))
     sizes = sorted(o[2] for o in out if o[3]) or [max((o[2] for o in out), default=0)]
     thr = 0.8 * sizes[len(sizes) // 2]
-    out = named + [o for o in out if o[3] or (not FURNITURE.search(o[0]) and (ROOMWORD.search(o[0]) or o[2] >= thr))]
+    out = named + [o for o in out if o[3] or (not FURNITURE.search(o[0]) and (ROOMWORD.search(o[0]) or ROOMISH.search(o[0]) or o[2] >= thr))]
     # one name written twice (FRONT DESK, FRONT DESK) is two rooms when the matrix numbers them (FRONT DESK 01, 02)
     # ponytail: numbered in reading order (top to bottom, left to right), which may not be the matrix's order
     for n, c in collections.Counter(o[0] for o in out).items():
@@ -437,6 +441,11 @@ def room_labels(lines, known=()):
 
 BLACKROOM = re.compile(r"\b(LOBBY|LOBY|ROOM|OFFICE|STORE|HALL|AREA|KITCHEN|TOILETS?|WASHROOM|STAIRCASE|LIFT|SHAFT|DUCT|CORRIDOR|PASSAGE"
                        r"|OUTDOOR|GARDEN|LAWN|TERRACE|BALCONY|GYM|SPA|POOL|PANTRY|LAUNDRY|FOYER|RECEPTION)\b")
+ROOMISH = re.compile(r"ROOM|TOILET|\bWC\b|GYM|STORE|PANTRY|LOBBY|LOBY|CORRIDOR|PASSAGE|KITCHEN|YOGA|OUTDOOR|LAWN|AREA|OFFICE|HALL|FOYER|PATHWAY|REFUGE"
+                     r"|STAIR|LIFT|SHAFT|DUCT|ELE\.|ELEC|BALCONY|TERRACE|COOKING|PICK-UP|BEVERAGE|FOOD|SPA\b|POOL|DECK|SALON|RESTAURANT|BAR\b|LOUNGE"
+                     r"|CAFE|RECEPTION|CABIN|MEETING|BANQUET|BOH|LAUNDRY|MDB|UPS\b|SERVER|CONTROL|DINING|BUFFET|ENTRY|PORCH|COURT|GARDEN|PARKING|RAMP"
+                     r"|CLINIC|SHOP|ATRIUM|VOID|BEDROOM|LIVING|DRESS", re.I)
+NOTLABEL = re.compile(r"\d{3,}\s*[Xx]\s*\d{2,}|SQ|LVL|LEVEL|SCALE|PLAN|LAYOUT|NOTE|DRAWING|TITLE|CLIENT|ARCHITECT|CONSULTANT|\bKG\b|KEY|LEGEND|SYMBOL", re.I)
 BLACKSKIP = re.compile(r"GUEST ROOM|\bKG\b|\d{3,}\s*[Xx]\s*\d{3,}|\bNOTE\b|\bFOR\b|\bMEP\b|\bABOVE\b|\bBELOW\b")  # guest rooms have their own logic
 # a Wi-Fi point, TV or sign is never inside a toilet, and no outlet is in a stair, lift or shaft; an outdoor one is only in an outdoor area
 WET = re.compile(r"TOILET|WC$|WC |WASH ?ROOM|LAVATOR|ELE(C|CTRIC|CTRICAL)?\.? ?ROOM|ELECTRIC", re.I)  # no Wi-Fi, TV or sign in a toilet or an electrical room
@@ -450,11 +459,33 @@ def skey(s):  # identity of a symbol: where it is and what it is
     return (round(s.x, 1), round(s.y, 1), s.item)
 
 
+def pick_room(s, pool, walls):
+    """-> (name, label rect, how sure, the other name that was as likely or None).
+    Looks the way a person does: which room names can this outlet see without a wall in between, and which of those is nearest.
+    clear = one name reachable and no other name close; unsure = two names equally likely; weak = a wall is in the way."""
+    cand = []
+    for n, r, _, _ in sorted(pool, key=lambda l: math.hypot((l[1].x0 + l[1].x1) / 2 - s.x, (l[1].y0 + l[1].y1) / 2 - s.y))[:25]:
+        cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
+        cand.append((walls.crossed(s.x, s.y, cx, cy) if walls else 0, math.hypot(cx - s.x, cy - s.y), n, r))
+    cand.sort(key=lambda t: (t[0], t[1]))
+    c0, d0, n0, r0 = cand[0]
+    rival = next((t for t in cand[1:] if t[2] != n0 and t[0] == 0), None)
+    if not walls:
+        how = "weak"                                           # no wall lines in this drawing: nothing says which side of a wall
+    elif c0 == 0 and (rival is None or rival[1] > 1.6 * d0):
+        how = "clear"
+    elif c0 == 0:
+        how = "unsure"
+    else:
+        how = "weak"
+    return n0, r0, how, (rival[2] if rival and how != "clear" else None)
+
+
 def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None):
     """-> rooms {name: Counter(item)}, guest room names, links [(x, y, tx, ty, item)], anchors {name: (x, y)}, place {skey: room}
     glabels: [(room number, x, y)] for the "GUEST ROOM-8" labels the drawing carries; far: a distance (pt) beyond which an
     outlet is not in any named room; fixed: {skey: room} the user said, which is final"""
-    rooms, links, anchors, gnames, place = collections.defaultdict(collections.Counter), [], {}, [], {}
+    rooms, links, anchors, gnames, place, conf = collections.defaultdict(collections.Counter), [], {}, [], {}, {}
     fixed = fixed or {}
     for s in syms:  # a room the user chose is not guessed again
         if skey(s) in fixed:
@@ -463,6 +494,7 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None):
             anchors.setdefault(n, (s.x, s.y))
             links.append((s.x, s.y, anchors[n][0], anchors[n][1], s.item))
             place[skey(s)] = n
+            conf[skey(s)] = ("hand", None)
     syms = [s for s in syms if skey(s) not in fixed]
     rest = syms
     if guest:
@@ -538,28 +570,25 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None):
             ids = set(map(id, used))
             rest = [s for s in syms if id(s) not in ids]
     for s in rest:
-        # nearest room name, counting each wall in between as WALL_COST further away: outlets sit on walls,
-        # often closer to the next room's name than to their own. The review PDF shows every link.
         pool = [l for l in labels if not SHAFT.search(l[0]) and not (WET.search(l[0]) and s.item not in ("Telephone", "Data"))] if labels else labels
         if s.item == "Outdoor WiFi" and labels:  # an outdoor point is in an outdoor area, never in the nearest indoor room
             pool = [l for l in pool if OUTDOORS.search(l[0])]
+        how, alt = "none", None
         if pool:
-            near = sorted(pool, key=lambda l: rdist(s.x, s.y, l[1]))[:8]
-            cost = lambda l: rdist(s.x, s.y, l[1]) + (WALL_COST * walls.crossed(s.x, s.y, (l[1].x0 + l[1].x1) / 2,
-                                                                                (l[1].y0 + l[1].y1) / 2) if walls else 0)
-            n, r, _, _ = min(near, key=cost)
+            n, r, how, alt = pick_room(s, pool, walls)
             tx, ty = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
-            if far and rdist(s.x, s.y, r) > far:  # corridors and open areas have no room name: don't borrow a far one
-                n, tx, ty = "COMMON AREA", s.x, s.y
+            if far and math.hypot(s.x - tx, s.y - ty) > far:  # corridors and open areas have no room name: don't borrow a far one
+                n, tx, ty, how, alt = "COMMON AREA", s.x, s.y, "none", None
         elif labels:  # every nearby room name is one this item can't be in
             n, tx, ty = "COMMON AREA", s.x, s.y
         else:
             n, tx, ty = "GENERAL", s.x, s.y
         rooms[n][s.item] += 1
         place[skey(s)] = n
+        conf[skey(s)] = (how, alt)
         anchors.setdefault(n, (tx, ty))
         links.append((s.x, s.y, tx, ty, s.item))
-    return rooms, gnames, links, anchors, place
+    return rooms, gnames, links, anchors, place, conf
 
 
 def floor_from_sheet(spans, known):
@@ -726,13 +755,24 @@ def read_drawing(path, known=None, force=None):
     keys = force or floor_keys(title or "") or floor_keys(os.path.basename(path)) or floor_from_sheet(spans, known)
     legend, box = read_legend(words, spans)
     sig_item = {r["sig"]: r["item"] for r in legend if r["sig"] and r["item"]}
-    # Black text names rooms too (GUEST LIFT LOBBY, YOGA / OUTDOOR, ELE.ROOM): drawings write some rooms in black and
-    # only the others in grey. Only text that names a kind of space counts, so dimensions, notes and equipment tags don't.
-    for t, r, sz, c in spans:
+    # Rooms are named in any colour and any size (GUEST LIFT LOBBY in black, the pantry's small purple lines): take every line
+    # that names a kind of space, and the lines stacked right beside it, so "OPEN" + "OFFICES" become one name.
+    have = {(t.strip(), round(r.x0), round(r.y0)) for t, r, _ in lines}
+    okspan = lambda r: not has(box, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2) and r.x0 < (tb_x or 1e9)
+    seeds = [(t.strip(), r, sz) for t, r, sz, c in spans
+             if not gray(c) and sz >= 3.0 and ROOMISH.search(t.upper()) and not NOTLABEL.search(t.upper()) and not BLACKSKIP.search(t.upper())
+             and not FURNITURE.search(t.upper()) and okspan(r)]
+    for t, r, sz in seeds:
+        if (t, round(r.x0), round(r.y0)) not in have:
+            lines.append((t, r, sz)); have.add((t, round(r.x0), round(r.y0)))
+    for t, r, sz, c in spans:  # neighbours of a room name: the other lines of the same label
         u = t.strip().upper()
-        if (not gray(c) and sz >= 4.5 and BLACKROOM.search(u) and not BLACKSKIP.search(u) and not FURNITURE.search(u)
-                and not has(box, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2) and r.x0 < (tb_x or 1e9)):
-            lines.append((t.strip(), r, sz))
+        if (t.strip(), round(r.x0), round(r.y0)) in have or sz < 3.0 or not re.search(r"[A-Z]{3}", u) or NOTLABEL.search(u) or not okspan(r):
+            continue
+        if any(abs(sz - z) < 2.0 and -0.3 * z <= (r.y0 - q.y1) < 1.3 * z and abs((r.x0 + r.x1) - (q.x0 + q.x1)) / 2 < max(q.width, r.width) / 2 + z
+               or abs(sz - z) < 2.0 and -0.3 * z <= (q.y0 - r.y1) < 1.3 * z and abs((r.x0 + r.x1) - (q.x0 + q.x1)) / 2 < max(q.width, r.width) / 2 + z
+               for _, q, z in seeds):
+            lines.append((t.strip(), r, sz)); have.add((t.strip(), round(r.x0), round(r.y0)))
     by_text = collections.defaultdict(set)
     for (t, _), it in sig_item.items():
         by_text[t].add(it)
@@ -792,8 +832,8 @@ def summarize(d, seen=None):
     plan = collections.Counter(s.item for s in syms)
     items = {it: plan[it] for it in ITEMS if plan[it]}
     guest = "In-Room WiFi" in items
-    rooms, gnames, links, anchors, place = assign(syms, ctx["labels"], guest, ctx["walls"], ctx["glabels"], far=ctx["far"],
-                                                  fixed=d.get("fixed"))
+    rooms, gnames, links, anchors, place, conf = assign(syms, ctx["labels"], guest, ctx["walls"], ctx["glabels"], far=ctx["far"],
+                                                        fixed=d.get("fixed"))
     flags = []
     for it in items:
         tc, sc = seen.get(it, (0, 0))
@@ -815,7 +855,7 @@ def summarize(d, seen=None):
         flags.append(f"{len(d['lost'])} ICT marks on the plan are not part of any symbol IMPort recognised, so they are not counted "
                      f"(near {where}{', ...' if len(d['lost']) > 6 else ''}). Look at them on the drawing.")
     return dict(bath=bath, marks=[(s.x, s.y) for s in syms] + [(b.x, b.y) for b in bath_syms], plan=plan, items=items, rooms=rooms,
-                gnames=gnames, bedside=bedside, links=links, anchors=anchors, place=place, flags=flags)
+                gnames=gnames, bedside=bedside, links=links, anchors=anchors, place=place, conf=conf, flags=flags)
 
 
 def recount(d, remove=(), add=(), resolved=(), move=None):

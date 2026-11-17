@@ -105,7 +105,8 @@ def check_view(drawings):
     out = []
     for i, d in enumerate(drawings):
         n = len(d["syms"])
-        pts = [dict(id=k, item=s.item, x=round(s.x, 1), y=round(s.y, 1), room=d["place"].get(tally.skey(s), "")) for k, s in enumerate(d["syms"])]
+        pts = [dict(id=k, item=s.item, x=round(s.x, 1), y=round(s.y, 1), room=d["place"].get(tally.skey(s), ""),
+                    conf=d["conf"].get(tally.skey(s), ("", None))[0], alt=d["conf"].get(tally.skey(s), ("", None))[1]) for k, s in enumerate(d["syms"])]
         pts += [dict(id=n + k, item=tally.BATH, x=round(s.x, 1), y=round(s.y, 1)) for k, s in enumerate(d["bsyms"])]
         out.append(dict(i=i, file=os.path.basename(d["path"]), floors=[tally.floor_name(k) for k in d["keys"]], w=d["size"][0],
                         h=d["size"][1], syms=pts, lost=[[round(x, 1), round(y, 1)] for x, y in d["lost"]],
@@ -138,7 +139,8 @@ def recount_one(job):
     n = len(d["syms"])
     adds = [a for a in e.get("add", []) if a[0] in tally.ITEMS]
     placed = [r["place"].get(tally.skey(tally.Sym("", a[0], float(a[1]), float(a[2]), 0)), "") for a in adds]
-    return jsonify(orig={k: r["place"].get(tally.skey(s), "") for k, s in enumerate(d["syms"])}, added=placed,
+    cf = {k: list(r["conf"].get(tally.skey(s), ("", None))) for k, s in enumerate(d["syms"])}
+    return jsonify(orig={k: r["place"].get(tally.skey(s), "") for k, s in enumerate(d["syms"])}, added=placed, conf=cf,
                    rooms=room_table(r), names=room_names(r), items=dict(r["items"], **({tally.BATH: r["bath"]} if r["bath"] else {})))
 
 

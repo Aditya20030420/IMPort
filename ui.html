@@ -497,6 +497,14 @@ td.chg{background:rgba(245,158,11,.07)}
 .dark .todo__ok{background:rgba(59,115,30,.25);color:#b7e59a}
 @media (max-width:760px){.next__l li{flex-wrap:wrap}.next__l li .btn{width:100%}}
 </style>
+<style>
+.chk__stage circle.ring{fill:none;stroke:#f59e0b;stroke-width:3;stroke-dasharray:3 3;pointer-events:none;vector-effect:non-scaling-stroke}
+.chk__confirm{margin-bottom:10px}
+.chk__confirm summary{color:var(--warn)}
+.chk__marks li .guess{flex:1;min-width:200px}
+.chk__marks li .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.chk__marks li small{color:var(--muted)}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -622,6 +630,10 @@ td.chg{background:rgba(245,158,11,.07)}
         <div class="chk__sel" id="chkSel"></div>
         <div class="chk__view" id="chkView"><div class="chk__stage" id="chkStage"><img id="chkImg" alt="Drawing" draggable="false"><svg id="chkSvg" aria-label="Counted symbols"></svg></div></div>
         <details class="chk__flags" id="chkFlagsBox" hidden><summary id="chkFlagsSum"></summary><ul id="chkFlags"></ul></details>
+        <details class="chk__rooms chk__confirm" id="chkRoomBox" open hidden><summary id="chkRoomSum"></summary>
+          <p class="help" style="margin:0 0 8px">IMPort could not be sure which room these outlets are in. Pick the right room, or tick "Looks right". Nothing here blocks the Excel.</p>
+          <p style="margin:0 0 10px"><button class="btn btn--line" type="button" id="chkRoomAll">Accept every guess</button></p>
+          <ul class="chk__marks" id="chkRoomList"></ul></details>
         <ul class="chk__marks" id="chkMarks"></ul>
         <details class="chk__rooms" open><summary>Rooms and what is counted in each</summary><div class="tablewrap"><table class="rooms" id="chkRooms" aria-label="Rooms and what is counted in each"></table></div></details>
       </div>
@@ -924,6 +936,8 @@ async function refresh() {
   } catch (e) {}
   drawCheck();
 }
+const confOf = (d, s) => { const L = chk.live[d.i]; const c = L && L.conf ? L.conf[s.id] : [s.conf, s.alt]; return c || ["", null]; };
+const doubtful = d => { const e = chk.ed[d.i]; return d.syms.filter(s => !e.remove.has(s.id) && e.move[s.id] === undefined && ["unsure", "weak", "none"].includes(confOf(d, s)[0])); };
 const roomOf = (d, s) => { const L = chk.live[d.i]; return L ? (L.orig[s.id] ?? s.room) : s.room; };
 const roomOfAdded = (d, k) => { const L = chk.live[d.i]; return (L && L.added[k]) || chk.ed[d.i].add[k][3] || ""; };
 
@@ -931,8 +945,9 @@ function drawCheck() {
   const d = chk.ds[chk.cur], e = chk.ed[d.i], L = chk.live[d.i];
   $("#chkList").innerHTML = chk.ds.map((x, i) => {
     const n = remaining(x), ch = edited(x);
+    const nd = doubtful(x).length, ndt = nd ? ` <span class="st-look">${nd} room${nd > 1 ? "s" : ""} to confirm</span>` : "";
     const st = n ? `<span class="st-look">${n} mark${n > 1 ? "s" : ""} to look at</span>` : ch ? `<span class="st-edit">${ch} hand change${ch > 1 ? "s" : ""}</span>` : `<span class="st-ok">Nothing to settle</span>`;
-    return `<button class="chk__item" type="button" data-d="${i}" aria-current="${i === chk.cur}"><b>${esc(x.file)}</b><small>${esc(x.floors.join(", "))}</small><small>${st}</small></button>`;
+    return `<button class="chk__item" type="button" data-d="${i}" aria-current="${i === chk.cur}"><b>${esc(x.file)}</b><small>${esc(x.floors.join(", "))}</small><small>${st}${ndt && !n ? " " + ndt : ""}</small></button>`;
   }).join("");
   document.querySelectorAll("#chkTools .seg__b").forEach(c => c.setAttribute("aria-pressed", (c.dataset.mode === "add") === !!chk.tool));
   document.querySelector("#chkTools .addpick").classList.toggle("off", !chk.tool);
@@ -949,7 +964,8 @@ function drawCheck() {
   const svg = $("#chkSvg"); svg.setAttribute("viewBox", `0 0 ${d.w} ${d.h}`);
   const R = 11, sel = chk.sel;
   const isSel = (kind, id) => sel && sel.kind === kind && sel.id === id;
-  svg.innerHTML = d.lost.map(m => `<rect class="lost${isSettled(d, m) ? " done" : ""}" x="${m[0] - 22}" y="${m[1] - 22}" width="44" height="44" rx="4"/>`).join("") +
+  const doubt = new Set(doubtful(d).map(s => s.id));
+  svg.innerHTML = d.syms.filter(s => doubt.has(s.id)).map(s => `<circle class="ring" cx="${s.x}" cy="${s.y}" r="${R + 6}"/>`).join("") + d.lost.map(m => `<rect class="lost${isSettled(d, m) ? " done" : ""}" x="${m[0] - 22}" y="${m[1] - 22}" width="44" height="44" rx="4"/>`).join("") +
     d.syms.map(s => `<circle class="pt${e.remove.has(s.id) ? " gone" : ""}${isSel("o", s.id) ? " sel" : ""}" data-id="${s.id}" cx="${s.x}" cy="${s.y}" r="${R}" stroke="${COLORS[s.item] || "#000"}"><title>${esc(nice(s.item))} in ${esc(roomOf(d, s) || "no room")}</title></circle>`).join("") +
     e.add.map(([it, x, y], k) => `<circle class="pt added${isSel("a", k) ? " sel" : ""}" data-add="${k}" cx="${x}" cy="${y}" r="${R}" stroke="${COLORS[it] || "#000"}" stroke-dasharray="2 2"><title>${esc(nice(it))} added by you in ${esc(roomOfAdded(d, k) || "no room")}</title></circle>`).join("");
   // the selected symbol: which room it is in, change it, or remove it
@@ -972,6 +988,19 @@ function drawCheck() {
   const cols = chk.items.filter(k => Object.values(rooms).some(c => c[k]));
   $("#chkRooms").innerHTML = `<thead><tr><th>Room</th>${cols.map(k => `<th class="n">${esc(nice(k))}</th>`).join("")}</tr></thead><tbody>` +
     Object.entries(rooms).sort().map(([n, c]) => `<tr><td>${esc(n)}</td>${cols.map(k => `<td class="n ${c[k] ? "" : "zero"}">${c[k] || "–"}</td>`).join("")}</tr>`).join("") + "</tbody>";
+  // outlets whose room IMPort is not sure of: pick the room or confirm the guess
+  const dl = doubtful(d), box = $("#chkRoomBox");
+  box.hidden = !dl.length;
+  $("#chkRoomSum").textContent = `${dl.length} outlet${dl.length === 1 ? "" : "s"} where the room needs your OK`;
+  $("#chkRoomAll").textContent = `Accept every guess (${dl.length})`;
+  $("#chkRoomList").innerHTML = dl.map(s => {
+    const [lv, alt] = confOf(d, s), guess = roomOf(d, s);
+    const opts = [...new Set([guess, alt, ...names].filter(Boolean))];
+    return `<li><span class="guess"><i class="dot" style="background:${COLORS[s.item] || "#888"}"></i><b>${esc(nice(s.item))}</b> <small>${lv === "unsure" ? "two rooms equally likely" : lv === "weak" ? "a wall is in the way" : "no room name nearby"}</small></span>
+      <select class="select" data-rsel="${s.id}" aria-label="Room">${opts.map(n => `<option ${n === guess ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+      <button class="btn btn--line" type="button" data-rshow="${s.id}">Show</button>
+      <button class="btn btn--line" type="button" data-rok="${s.id}">Looks right</button></li>`;
+  }).join("");
   $("#chkMarks").innerHTML = d.lost.map((m, k) => {
     const done = isSettled(d, m);
     return `<li class="${done ? "done" : ""}"><span>Unreadable mark near (${Math.round(m[0])}, ${Math.round(m[1])})</span>
@@ -1020,6 +1049,13 @@ $("#chkSel").onchange = e => {
   if (sel.kind === "o") ed.move[sel.id] = room; else ed.add[sel.id][3] = room;
   refresh();
 };
+$("#chkRoomAll").onclick = () => { const d = chk.ds[chk.cur], ed = chk.ed[d.i]; doubtful(d).forEach(s => { ed.move[s.id] = roomOf(d, s); }); refresh(); };
+$("#chkRoomList").onclick = e => {
+  const d = chk.ds[chk.cur], ed = chk.ed[d.i], b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.rshow !== undefined) { const s = d.syms[+b.dataset.rshow], v = $("#chkView"); chk.sel = {kind: "o", id: s.id}; v.scrollTo(s.x * chk.zoom - v.clientWidth / 2, s.y * chk.zoom - v.clientHeight / 2); drawCheck(); return; }
+  if (b.dataset.rok !== undefined) { const id = +b.dataset.rok, sel = e.currentTarget.querySelector(`[data-rsel="${id}"]`); ed.move[id] = sel.value; refresh(); }
+};
+$("#chkRoomList").onchange = e => { const sel = e.target.closest("[data-rsel]"); if (sel) { chk.ed[chk.ds[chk.cur].i].move[+sel.dataset.rsel] = sel.value; refresh(); } };
 $("#chkMarks").onclick = e => {
   const d = chk.ds[chk.cur], ed = chk.ed[d.i], b = e.target.closest("button"); if (!b) return;
   const k = +(b.dataset.show ?? b.dataset.addm ?? b.dataset.ign), m = d.lost[k];

@@ -278,13 +278,13 @@ syms = [P("TEL", "Telephone", 100, 110), P("TEL", "Telephone", 100, 210), P("TEL
         P("WAP", "In-Room WiFi", 85, 125), P("WAP", "In-Room WiFi", 85, 225), P("WAP", "In-Room WiFi", 85, 325)]
 glab = [(3, 100, 300), (1, 100, 100), (2, 100, 200)]
 lab = [("GYM 76.8M\u00b2", R(650, 720, 760, 740), 10, True)]
-rooms, gnames, links, anchors, _ = tally.assign(syms, lab, True, None, glab, far=300)
+rooms, gnames, links, anchors, _, _ = tally.assign(syms, lab, True, None, glab, far=300)
 assert gnames == ["GUEST ROOM NO. 01", "GUEST ROOM NO. 02", "GUEST ROOM NO. 03"]           # the drawing's own numbers
 assert all(rooms[g]["Telephone"] == 1 and rooms[g]["IPTV"] == 1 and rooms[g]["In-Room WiFi"] == 1 for g in gnames)
 assert rooms["GYM 76.8M\u00b2"]["IPTV"] == 1 and rooms["GYM 76.8M\u00b2"]["Telephone"] == 1   # the gym's TV and phone stay in the gym
 assert rooms["COMMON AREA"]["Telephone"] == 1                                                    # a phone far from every room name
 # equal counts of phones and labelled rooms keep the old way (rooms numbered clockwise from the phones)
-rooms2, g2, _, _, _ = tally.assign(syms[:3] + syms[5:8] + syms[9:], [], True, None, [(5, 0, 0), (6, 0, 0), (7, 0, 0)])
+rooms2, g2, _, _, _, _ = tally.assign(syms[:3] + syms[5:8] + syms[9:], [], True, None, [(5, 0, 0), (6, 0, 0), (7, 0, 0)])
 assert g2 == ["GUEST ROOM NO. 01", "GUEST ROOM NO. 02", "GUEST ROOM NO. 03"]
 print("level 3 rules ok")
 
@@ -339,3 +339,18 @@ import app as _app
 _csv = '"IMPort.exe","3732","Console","1","9,000 K"\r\n"IMPort.exe","3304","Console","1","90,000 K"\r\n"IMPort.exe","500","Console","1","9,000 K"\r\n"notepad.exe","7","Console","1","1 K"\r\n'
 assert _app.leftover_pids(_csv, 3304, 500) == [3732] and _app.leftover_pids("INFO: No tasks are running.", 1, 2) == []
 print("leftovers ok")
+
+
+# look-and-read: the nearest name with no wall between, and how sure that is
+w2 = tally.Walls([{"layer": "A-WALL", "items": [("l", (50, 0), (50, 100))]}], tally.fitz.Identity)
+pl = lambda n, x, y: (n, tally.fitz.Rect(x - 5, y - 3, x + 5, y + 3), 4, False)
+sy = tally.Sym("TEL", "Telephone", 60, 50, 1)
+n, r, how, alt = tally.pick_room(sy, [pl("GYM", 20, 50), pl("PANTRY", 85, 50)], w2)
+assert (n, how, alt) == ("PANTRY", "clear", None)                                 # the gym is nearer, but a wall is in the way
+n, r, how, alt = tally.pick_room(sy, [pl("A ROOM", 70, 20), pl("B ROOM", 70, 80)], w2)
+assert how == "unsure" and alt in ("A ROOM", "B ROOM")                           # two names equally close: ask
+n, r, how, alt = tally.pick_room(sy, [pl("GYM", 20, 50)], w2)
+assert (n, how) == ("GYM", "weak")                                               # the only name is behind a wall
+n, r, how, alt = tally.pick_room(sy, [pl("GYM", 70, 50)], None)
+assert how == "weak"                                                             # no wall lines in the drawing: can't tell
+print("look and read ok")
