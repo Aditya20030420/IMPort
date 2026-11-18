@@ -80,6 +80,14 @@ ROOMWORD = re.compile(r"\b(CORRIDOR|LOBBY|LOBY|ROOM|OFFICE|STORE|HALL|AREA|KITCH
 FURNITURE = re.compile(r"\b(TABLE|BED|SOFA|WARDROBE|MACHINE|SAFE|RACK|SHELVES|SHELF|RUG|LEDGE|CHAIR|CUPBOARD|STORAGE"
                        r"|WINDOW|PANEL|MIRROR|CUBICLE|BENCH|NICHE|VANITY|WC|SHOWER|BATHTUB|TV|MINI ?BAR|PLANTER|BOX"
                        r"|WALL|STOOL|CABINET|SINK)\b")
+def safe_cell(v):
+    """Text from a drawing or from someone else's file, made safe to write into Excel. A cell that starts with = + - or @ is
+    run as a formula when Excel opens the file, so a room named '=HYPERLINK(...)' on a drawing could do real harm. Those get
+    a leading apostrophe, which turns them into plain text; control characters are dropped."""
+    t = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", str(v if v is not None else ""))
+    return "'" + t if t[:1] in ("=", "+", "-", "@", "\t", "\r") else t
+
+
 Sym = collections.namedtuple("Sym", "tag item x y size")
 BATH = "Bathroom telephone"
 
@@ -422,7 +430,7 @@ def room_labels(lines, known=()):
         area = any(re.search(r"SQ\.?\s*M", t, re.I) for t, _ in ts)
         keep = [(t, z) for t, z in ts if not NOISE.match(t.strip().upper()) and re.search(r"[A-Za-z]", DIMS.sub(" ", t))]
         name = re.sub(r"\s+", " ", DIMS.sub(" ", " ".join(t for t, _ in keep))).strip(" -.:,").upper()
-        name = re.sub(r"(\d)M$", lambda m: m.group(1) + "M²", name)  # the small raised 2 of "4M²" is too small to be read as text
+        name = safe_cell(re.sub(r"(\d)M$", lambda m: m.group(1) + "M²", name))  # the small raised 2 of "4M²" is too small to be read as text
         if keep and is_known(name):
             named.append((name, r, max(z for _, z in keep), area))
         elif re.search(r"[A-Z]{3}", name) and len(name.split()) <= 7:  # longer is a drawing note, not a room
@@ -752,6 +760,7 @@ def read_drawing(path, known=None, force=None):
                     r |= rr
                 lines.append((" ".join(t for t, _, _ in g), r, max(sz for _, _, sz in g)))
     tb_x, title, project, dwg, rev = title_block(words)
+    title, project, dwg, rev = (safe_cell(v) if v else v for v in (title, project, dwg, rev))
     keys = force or floor_keys(title or "") or floor_keys(os.path.basename(path)) or floor_from_sheet(spans, known)
     legend, box = read_legend(words, spans)
     sig_item = {r["sig"]: r["item"] for r in legend if r["sig"] and r["item"]}
@@ -871,9 +880,9 @@ def recount(d, remove=(), add=(), resolved=(), move=None):
     changes = [("Removed", s.item or BATH, s.x, s.y) for i, s in enumerate(d["syms"]) if i in remove] + \
               [("Removed", BATH, s.x, s.y) for i, s in enumerate(d["bsyms"]) if n + i in remove] + \
               [("Added", it, float(x), float(y)) for it, x, y, _ in add if it in ITEMS or it == BATH]
-    fixed = {skey(d["syms"][int(i)]): str(r).strip().upper() for i, r in (move or {}).items()
+    fixed = {skey(d["syms"][int(i)]): safe_cell(str(r).strip().upper()) for i, r in (move or {}).items()
              if int(i) < n and int(i) not in remove and str(r).strip()}
-    fixed.update({skey(s): str(r).strip().upper() for s, (it, x, y, r) in zip(extra, [a for a in add if a[0] in ITEMS]) if r})
+    fixed.update({skey(s): safe_cell(str(r).strip().upper()) for s, (it, x, y, r) in zip(extra, [a for a in add if a[0] in ITEMS]) if r})
     for i, r in fixed.items():
         changes.append(("Room set to " + r, i[2], i[0], i[1]))
     e = dict(d, syms=kept + extra, bsyms=bkept + bextra, lost=[], ignored=[(float(x), float(y)) for x, y in resolved], fixed=fixed)
@@ -932,7 +941,7 @@ def read_previous(path):
                 total = r
                 break
             if name and str(name).strip():
-                rows.append((str(name).strip(), {cols[c]: ws.cell(r, c).value for c in cols if num(ws.cell(r, c).value)}))
+                rows.append((safe_cell(str(name).strip()), {cols[c]: ws.cell(r, c).value for c in cols if num(ws.cell(r, c).value)}))
                 rownums.append(r)
         prev["floors"][keys[0]] = dict(sheet=ws.title, a2=ws["A2"].value, rows=rows, rownums=rownums, hr=hr, nc=nc,
                                        colidx={v: c for c, v in cols.items()}, total=total)

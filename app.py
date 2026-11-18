@@ -2,7 +2,7 @@
 
     python app.py        (or double-click Tally.bat) -> opens http://127.0.0.1:5005
 """
-import glob, logging, os, shutil, subprocess, sys, tempfile, threading, uuid, webbrowser
+import glob, logging, os, re, secrets, shutil, subprocess, sys, tempfile, threading, uuid, webbrowser
 
 import flask.cli
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
@@ -19,6 +19,10 @@ app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
 JOBS = {}  # in-memory job table; a restart forgets jobs, and purge() then deletes their files
 WINDOW = False  # True when running in IMPort's own window rather than a browser tab
 ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+MAX_FILES = 400                  # most files one archive may hold
+MAX_UNPACKED = 3 * 1024 ** 3     # most an archive may unpack to (a zip bomb is a few KB that unpack to terabytes)
+MAX_PDF = 400 * 1024 ** 2        # biggest single drawing
+MAX_XLSX = 60 * 1024 ** 2        # biggest current-matrix file
 LOGDIR = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "IMPort", "logs")
 LOGFILE = os.path.join(LOGDIR, "import.log")
 log = logging.getLogger("import")
@@ -35,7 +39,11 @@ def setup_log():
         h = RotatingFileHandler(LOGFILE, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     except OSError:
         return  # no log is better than no IMPort
-    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    class OneLine(logging.Formatter):
+        def format(self, r):
+            r.args = tuple(re.sub(r"[\r\n]+", " ", x) if isinstance(x, str) else x for x in r.args) if isinstance(r.args, tuple) else r.args
+            return super().format(r)
+    h.setFormatter(OneLine("%(asctime)s %(levelname)s %(message)s"))
     log.addHandler(h)
     log.setLevel(logging.INFO)
     sys.excepthook = lambda t, v, tb: log.error("crash", exc_info=(t, v, tb))
@@ -53,6 +61,66 @@ def purge():
     for d in glob.glob(os.path.join(tempfile.gettempdir(), "tally_*")):
         if d not in busy:
             shutil.rmtree(d, ignore_errors=True)
+
+
+def is_link(path):
+    """A symbolic link or a Windows junction: something that points somewhere else."""
+    try:
+        return os.path.islink(path) or bool(getattr(os.lstat(path), "st_file_attributes", 0) & 0x400)
+    except OSError:
+        return True
+
+
+def tidy(dest):
+    """After unpacking: keep only real PDFs that sit inside dest. Links, other file types and files that aren't PDFs are removed,
+    and the total size is checked again."""
+    root, total = os.path.realpath(dest), 0
+    for base, dirs, files in os.walk(dest):
+        for d in list(dirs):
+            if is_link(os.path.join(base, d)):
+                dirs.remove(d)
+                try:
+                    os.rmdir(os.path.join(base, d))
+                except OSError:
+                    pass
+        for f in files:
+            p = os.path.join(base, f)
+            ok = (not is_link(p) and os.path.realpath(p).startswith(root + os.sep) and f.lower().endswith(".pdf")
+                  and os.path.getsize(p) <= MAX_PDF)
+            if ok:
+                with open(p, "rb") as fh:
+                    ok = fh.read(5) == b"%PDF-"
+            if not ok:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+                continue
+            total += os.path.getsize(p)
+            if total > MAX_UNPACKED:
+                raise ValueError("it unpacks to more than 3 GB")
+
+
+def unpack(path, dest):
+    """Open a zip/rar/7z archive carefully: read its list first (file count and size limits), unpack with a time limit, then
+    tidy. Raises ValueError with a plain reason."""
+    tar = TAR if os.path.exists(TAR) else "tar"
+    try:
+        ls = subprocess.run([tar, "-tvf", path], capture_output=True, timeout=120, creationflags=0x08000000)
+        if ls.returncode:
+            raise ValueError(ls.stderr.decode(errors="replace").strip() or "it isn't a readable archive")
+        lines = ls.stdout.decode(errors="replace").splitlines()
+        if len(lines) > MAX_FILES:
+            raise ValueError(f"it holds {len(lines)} files and the limit is {MAX_FILES}")
+        total = sum(int(f[4]) for f in (l.split(None, 8) for l in lines) if len(f) > 4 and f[4].isdigit())
+        if total > MAX_UNPACKED:
+            raise ValueError("it would unpack to more than 3 GB")
+        ok = subprocess.run([tar, "-xf", path, "-C", dest], capture_output=True, timeout=600, creationflags=0x08000000)
+    except subprocess.TimeoutExpired:
+        raise ValueError("it took too long to open")
+    if ok.returncode:
+        raise ValueError(ok.stderr.decode(errors="replace").strip() or "it couldn't be unpacked")
+    tidy(dest)
 
 
 @app.errorhandler(Exception)
@@ -94,7 +162,28 @@ def local_only():
 
 @app.get("/")
 def index():
-    return send_from_directory(HERE, "ui.html")
+    """The page, with a content-security policy: only this page's own script and styles run, nothing from outside is loaded,
+    it can't be shown inside another site, and nothing can be submitted away from IMPort."""
+    nonce = secrets.token_urlsafe(16)
+    with open(os.path.join(HERE, "ui.html"), encoding="utf-8") as f:
+        html = re.sub(r"<(script|style)\b(?![^>]*\bnonce=)", rf'<\1 nonce="{nonce}"', f.read())
+    resp = Response(html, mimetype="text/html")
+    resp.headers["Content-Security-Policy"] = "; ".join([
+        "default-src 'none'", f"script-src 'nonce-{nonce}'", f"style-src 'nonce-{nonce}'", "style-src-attr 'unsafe-inline'",
+        "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "frame-src 'self'", "object-src 'none'",
+        "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'"])
+    return resp
+
+
+@app.after_request
+def protect(resp):
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    if request.path.startswith("/api/") and not request.path.startswith("/api/file/"):
+        resp.headers["Cache-Control"] = "no-store"  # answers about a run are never kept
+    return resp
 
 
 @app.get("/fonts/<name>")
@@ -111,20 +200,39 @@ def start():
     for f in request.files.getlist("drawings"):
         name = secure_filename(os.path.basename(f.filename or "")) or "drawing.pdf"
         path = os.path.join(dwg, name)
+        stem, ext, k = os.path.splitext(name)[0], os.path.splitext(name)[1], 2
+        while os.path.exists(path):  # two files with the same name no longer overwrite each other
+            path = os.path.join(dwg, f"{stem} ({k}){ext}")
+            k += 1
         f.save(path)
-        if name.lower().endswith((".zip", ".rar", ".7z")):
-            ok = subprocess.run([TAR if os.path.exists(TAR) else "tar", "-xf", path, "-C", dwg], capture_output=True)
-            os.remove(path)
-            if ok.returncode:
-                shutil.rmtree(root, ignore_errors=True)
-                return jsonify(error=f"Couldn't open {name}: {ok.stderr.decode(errors='replace').strip()}"), 400
+        try:
+            if name.lower().endswith((".zip", ".rar", ".7z")):
+                unpack(path, dwg)
+                os.remove(path)
+            elif not name.lower().endswith(".pdf"):
+                raise ValueError("it isn't a PDF or an archive (.zip .rar .7z)")
+            else:
+                if os.path.getsize(path) > MAX_PDF:
+                    raise ValueError("it is larger than 400 MB")
+                with open(path, "rb") as fh:
+                    if fh.read(5) != b"%PDF-":
+                        raise ValueError("it doesn't contain a PDF (the file may be damaged or renamed)")
+        except ValueError as e:
+            shutil.rmtree(root, ignore_errors=True)
+            log.warning("a file was refused: %s (%s)", name, e)
+            return jsonify(error=f"Couldn't use {name}: {e}"), 400
     prev = request.files.get("previous")
     prev_path = None
     if prev and prev.filename:
         prev_path = os.path.join(root, "previous.xlsx")
         prev.save(prev_path)
+        with open(prev_path, "rb") as fh:
+            head = fh.read(4)
+        if head[:2] != b"PK" or os.path.getsize(prev_path) > MAX_XLSX:  # an .xlsx is a zip; refuse anything else or oversized
+            shutil.rmtree(root, ignore_errors=True)
+            return jsonify(error="The current matrix isn't a normal .xlsx file (or it is larger than 60 MB)."), 400
     out = os.path.join(root, (secure_filename(request.form.get("name", "")) or "port_matrix") + ".xlsx")
-    job = uuid.uuid4().hex[:12]
+    job = uuid.uuid4().hex  # long, so it can't be guessed
     JOBS[job] = dict(root=root, step=0, total=1, message="Starting", result=None, error=None)
 
     log.info("run %s: %d drawing file(s)%s", job, len(glob.glob(os.path.join(dwg, "**", "*"), recursive=True)),

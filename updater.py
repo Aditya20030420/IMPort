@@ -5,7 +5,7 @@ IMPort-Setup.exe (the installer) and IMPort.exe (the single-file copy).
 Only the version check goes out over the internet; no drawing or matrix ever leaves the PC.
 The download must match the SHA-256 GitHub records for the release file, or it is refused.
 """
-import hashlib, json, logging, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import hashlib, json, logging, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 
 log = logging.getLogger("import")
 
@@ -13,7 +13,16 @@ VERSION = "1.6"
 REPO = "Aditya20030420/IMPort-releases"
 SETUP, PORTABLE = "IMPort-Setup.exe", "IMPort.exe"
 CHECK_EVERY = 60  # seconds: one cheap request a minute, so an app left open all day still shows a new version
-SETUP_TMP = os.path.join(tempfile.gettempdir(), "IMPort-Setup-update.exe")
+def update_dir():
+    d = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "IMPort", "update")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+SETUP_TMP = os.path.join(update_dir(), "IMPort-Setup-update.exe")
+# the update is only ever fetched from this project's own releases, over https; tests point these at a local server
+ALLOWED = ("https://github.com/%s/releases/download/" % REPO,)
+ALLOWED_HOSTS = ("github.com", "githubusercontent.com")
 FAILED = os.path.join(tempfile.gettempdir(), "IMPort-update-failed.txt")  # written by the update script when it could not finish
 
 # Tests may point these at a local server; a frozen exe never honours that.
@@ -121,7 +130,7 @@ def _clean_env():
 
 
 def _script(body):
-    bat = os.path.join(tempfile.gettempdir(), "import_update.bat")
+    bat = os.path.join(update_dir(), "import_update.bat")
     with open(bat, "w", encoding="utf-8") as f:
         f.write("@echo off\n" + body + '(goto) 2>nul & del "%~f0"\n')
     return bat
@@ -142,7 +151,7 @@ start "" "{exe}"
 ''')
 
 
-def _setup_script(setup, exe):
+def _setup_script(setup, exe, sha=""):
     """A batch file that ends every running copy of IMPort, runs the downloaded installer quietly, waits for it, and
     starts IMPort again. A copy left running (even one with no window) makes the installer give up, so it is ended
     here first, with retries. No /T: this script is itself a child of IMPort, and killing the whole tree killed it too,
@@ -165,6 +174,14 @@ set /a n+=1
 if %n% lss 3 goto kill
 echo a copy of {name} could not be ended, running the installer anyway >> "%LOG%"
 :install
+set "HASH="
+for /f "skip=1 delims=" %%A in ('%SystemRoot%\System32\certutil.exe -hashfile "{setup}" SHA256') do if not defined HASH set "HASH=%%A"
+set "HASH=%HASH: =%"
+if /i not "%HASH%"=="{sha}" (
+  echo the installer changed after it was checked: not running it >> "%LOG%"
+  echo The downloaded installer did not match its checksum and was not run. Try the update again.> "%FAIL%"
+  goto relaunch
+)
 start /wait "" "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS /LOG=%TMPS%\IMPort-setup.log
 if errorlevel 1 echo The installer could not finish. If IMPort will not close, restart the PC once and update again. Details: IMPort-setup.log in the temp folder.> "%FAIL%"
 :relaunch
@@ -186,18 +203,25 @@ def apply(exit_fn=lambda: os._exit(0)):
     try:
         if not getattr(sys, "frozen", False):
             return "Updates only apply to the installed IMPort, not when running from source."
+        if not (url or "").startswith(ALLOWED):
+            return "The update is not at an address IMPort trusts, so it was not installed."
         exe = sys.executable
         via_setup = installed()
         new = SETUP_TMP if via_setup else exe + ".new"
         h = hashlib.sha256()
         with _get(url) as r, open(new, "wb") as out:
+            host = (urllib.parse.urlparse(r.geturl()).hostname or "").lower()
+            if not any(host == h or host.endswith("." + h) for h in ALLOWED_HOSTS):
+                out.close()
+                os.remove(new)
+                return "The download was sent somewhere IMPort does not trust, so it was discarded."
             while chunk := r.read(1 << 20):
                 h.update(chunk)
                 out.write(chunk)
         if h.hexdigest().lower() != want.lower():
             os.remove(new)
             return "The download didn't match its checksum, so it was discarded."
-        bat = _setup_script(new, exe) if via_setup else _swap_script(exe, new)
+        bat = _setup_script(new, exe, want.lower()) if via_setup else _swap_script(exe, new)
         subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, close_fds=True, env=_clean_env())  # no window
         log.info("update: downloaded and checked, the update script is running, IMPort will close and reopen")
         threading.Timer(0.5, exit_fn).start()  # let the HTTP reply go out first

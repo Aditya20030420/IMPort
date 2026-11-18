@@ -1,6 +1,23 @@
-pymupdf
-openpyxl
-numpy
-scipy
-flask
-pywebview>=5
+# Exact versions, the ones the program is built and tested with. A new release of a library (or a hijacked one) can't slip into the
+# installer unnoticed. To update: change a version here, run python test_tally.py, and check python -m pip_audit -r requirements.txt.
+pymupdf==1.28.2
+openpyxl==3.1.5
+et_xmlfile==2.0.0
+defusedxml==0.7.1        # openpyxl uses it to refuse XML bombs in an .xlsx someone hands over
+numpy==2.4.6
+scipy==1.17.1
+flask==3.1.3
+Werkzeug==3.1.9
+Jinja2==3.1.6
+MarkupSafe==3.0.3
+itsdangerous==2.2.0
+click==8.5.0
+blinker==1.9.0
+pywebview==6.2.1
+bottle==0.13.4
+proxy_tools==0.1.0
+pythonnet==3.2.1
+clr_loader==0.3.1
+cffi==2.1.1
+pycparser==3.12
+typing_extensions==4.16.0

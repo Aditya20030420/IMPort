@@ -129,6 +129,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
 srv = http.server.HTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 updater.API = f"http://127.0.0.1:{srv.server_port}/"
+updater.ALLOWED, updater.ALLOWED_HOSTS = ("http://127.0.0.1",), ("127.0.0.1",)   # the real addresses are only https://github.com
 asset = lambda digest=None: {"name": "IMPort.exe", "browser_download_url": "http://x/IMPort.exe", **({"digest": digest} if digest else {})}
 REL = {"tag_name": "v99.0", "assets": [asset("sha256:ab")]}
 updater.check(); assert updater.STATE["available"] and updater.STATE["version"] == "99.0", updater.STATE
@@ -399,3 +400,72 @@ _H = {"Host": f"127.0.0.1:{_a2.PORT}", "Origin": f"http://127.0.0.1:{_a2.PORT}"}
 _r = _cl.get("/api/log", headers=_H)
 assert _r.status_code == 200 and "path" in _r.get_json() and isinstance(_r.get_json()["lines"], list)
 print("log ok")
+
+# ---- security
+# text from a drawing never becomes a formula
+assert tally.safe_cell('=HYPERLINK("http://x","y")') == "'=HYPERLINK(\"http://x\",\"y\")" and tally.safe_cell("+1+1") == "'+1+1" and tally.safe_cell("@SUM(A1)") == "'@SUM(A1)"
+assert tally.safe_cell("GYM 76.8M\u00b2") == "GYM 76.8M\u00b2" and tally.safe_cell("A\x00B\x07C") == "ABC" and tally.safe_cell(None) == ""
+_dd = dict(path="x.pdf", keys=["FIRST"], size=(500, 500), lost=[], bsyms=[], unused=[], legend={}, ctx=dict(labels=[], walls=None, glabels=[], far=None),
+           syms=[tally.Sym("D", "Data", 5, 5, 9)])
+_dd.update(tally.summarize(_dd))
+assert "'=CMD()" in tally.recount(_dd, move={0: "=cmd()"})["rooms"]                # a room typed on the check screen is cleaned too
+
+# the update only comes from this project's https release address, and the script re-checks the file before running it
+_old = (updater.ALLOWED, updater.ALLOWED_HOSTS)
+updater.ALLOWED, updater.ALLOWED_HOSTS = ("https://github.com/Aditya20030420/IMPort-releases/releases/download/",), ("github.com", "githubusercontent.com")
+updater.STATE.update(available=True, url="https://evil.example/IMPort.exe", sha256="ab")
+sys.frozen = True
+try:
+    assert "trust" in updater.apply(exit_fn=lambda: None)
+finally:
+    del sys.frozen
+    updater.ALLOWED, updater.ALLOWED_HOSTS = _old
+    updater.STATE.update(available=False, url=None, sha256=None)
+_d3 = tempfile.mkdtemp(prefix="upd_")
+_setup, _exe = os.path.join(_d3, "setup.bat"), os.path.join(_d3, "app.bat")
+open(_setup, "w").write(f'echo ran> "{_d3}\\installer_ran.txt"\r\nexit\r\n'); open(_exe, "w").write(f'echo up> "{_d3}\\relaunched.txt"\r\nexit\r\n')
+subprocess.run(["cmd", "/c", updater._setup_script(_setup, _exe, "0" * 64)], timeout=90)      # wrong checksum: the installer must not run
+for _ in range(60):
+    if os.path.exists(os.path.join(_d3, "relaunched.txt")): break
+    time.sleep(.2)
+assert not os.path.exists(os.path.join(_d3, "installer_ran.txt")), "an installer with the wrong checksum was run"
+assert os.path.exists(updater.FAILED) and "checksum" in open(updater.FAILED).read()
+os.remove(updater.FAILED)
+
+# uploads: archives are limited and tidied, files must be what they say
+import io, zipfile, app as _ap
+_z = os.path.join(tempfile.mkdtemp(), "t.zip")
+with zipfile.ZipFile(_z, "w") as zf:
+    zf.writestr("good.pdf", b"%PDF-1.4 ok"); zf.writestr("bad.pdf", b"not a pdf"); zf.writestr("run.exe", b"MZ"); zf.writestr("sub/deep.pdf", b"%PDF-1.7 ok")
+_dest = tempfile.mkdtemp(); _ap.unpack(_z, _dest)
+_left = sorted(os.path.relpath(os.path.join(b, f), _dest) for b, _, fs in os.walk(_dest) for f in fs)
+assert _left == ["good.pdf", os.path.join("sub", "deep.pdf")], _left                 # only real PDFs stay
+_lim = _ap.MAX_FILES; _ap.MAX_FILES = 2
+try:
+    _ap.unpack(_z, tempfile.mkdtemp()); assert False, "too many files accepted"
+except ValueError as e:
+    assert "limit" in str(e)
+_ap.MAX_FILES = _lim; _lim = _ap.MAX_UNPACKED; _ap.MAX_UNPACKED = 10
+try:
+    _ap.unpack(_z, tempfile.mkdtemp()); assert False, "an oversized archive was accepted"
+except ValueError as e:
+    assert "3 GB" in str(e)
+_ap.MAX_UNPACKED = _lim
+_c = _ap.app.test_client(); _Hd = {"Host": f"127.0.0.1:{_ap.PORT}", "Origin": f"http://127.0.0.1:{_ap.PORT}"}
+_r = _c.post("/api/run", headers=_Hd, data={"drawings": (io.BytesIO(b"hello"), "note.txt")}, content_type="multipart/form-data")
+assert _r.status_code == 400 and "PDF" in _r.get_json()["error"], _r.get_json()
+_r = _c.post("/api/run", headers=_Hd, data={"drawings": (io.BytesIO(b"not a pdf at all"), "x.pdf")}, content_type="multipart/form-data")
+assert _r.status_code == 400 and "doesn't contain a PDF" in _r.get_json()["error"]
+_r = _c.post("/api/run", headers=_Hd, data={"drawings": (io.BytesIO(b"%PDF-1.4"), "x.pdf"), "previous": (io.BytesIO(b"<html>"), "m.xlsx")}, content_type="multipart/form-data")
+assert _r.status_code == 400 and "xlsx" in _r.get_json()["error"]
+
+# the page carries a strict content-security policy, and nothing from outside can run
+_r = _c.get("/", headers=_Hd); _csp = _r.headers["Content-Security-Policy"]
+assert "default-src 'none'" in _csp and "frame-ancestors 'self'" in _csp and "'unsafe-inline'" not in _csp.split("style-src-attr")[0], _csp
+import re as _re
+_nonce = _re.search(r"script-src 'nonce-([^']+)'", _csp).group(1)
+_html = _r.get_data(as_text=True)
+assert all(f'nonce="{_nonce}"' in t for t in _re.findall(r"<(?:script|style)\b[^>]*>", _html)), "a script or style tag has no nonce"
+assert _r.headers["X-Content-Type-Options"] == "nosniff" and _r.headers["X-Frame-Options"] == "SAMEORIGIN"
+assert _c.get("/api/update", headers=_Hd).headers["Cache-Control"] == "no-store"
+print("security ok")
