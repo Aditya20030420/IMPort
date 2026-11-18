@@ -469,3 +469,7 @@ assert all(f'nonce="{_nonce}"' in t for t in _re.findall(r"<(?:script|style)\b[^
 assert _r.headers["X-Content-Type-Options"] == "nosniff" and _r.headers["X-Frame-Options"] == "SAMEORIGIN"
 assert _c.get("/api/update", headers=_Hd).headers["Cache-Control"] == "no-store"
 print("security ok")
+
+# a reader started with the wrong arguments stops quietly
+assert tally.worker_main([]) == 2 and tally.worker_main(["a b", "c", "d", "e"]) == 2 and tally.worker_main(["x.pdf", "o.pkl"]) == 2
+print("reader arguments ok")

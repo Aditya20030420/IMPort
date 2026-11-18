@@ -1535,6 +1535,8 @@ _WORKERS = []  # reader processes running now, so quitting can end them
 
 def worker_main(argv):
     """One reader process: read one drawing and write it to a file for the program that started it. argv = [pdf, out, known.json]"""
+    if len(argv) != 3:  # started with the wrong arguments: stop quietly (a windowless program would show an error box)
+        return 2
     pdf, out, kfile = argv
     try:
         with open(kfile, encoding="utf-8") as f:

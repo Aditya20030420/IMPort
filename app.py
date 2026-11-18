@@ -526,7 +526,7 @@ def run_window():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "--read-one":  # a reader process started by IMPort itself: read one drawing, no window
+    if len(sys.argv) > 1 and sys.argv[1] == "--read-one":  # a reader process started by IMPort itself: read one drawing, no window
         sys.exit(tally.worker_main(sys.argv[2:]))
     if (getattr(sys, "frozen", False) or "--window" in sys.argv) and "--browser" not in sys.argv:
         run_window()
