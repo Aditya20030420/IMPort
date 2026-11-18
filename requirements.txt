@@ -4,7 +4,7 @@ pymupdf==1.28.2
 openpyxl==3.1.5
 et_xmlfile==2.0.0
 defusedxml==0.7.1        # openpyxl uses it to refuse XML bombs in an .xlsx someone hands over
-numpy==2.4.6
+numpy==2.5.4
 scipy==1.17.1
 flask==3.1.3
 Werkzeug==3.1.9
