@@ -505,6 +505,36 @@ td.chg{background:rgba(245,158,11,.07)}
 .chk__marks li .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .chk__marks li small{color:var(--muted)}
 </style>
+<style>/* top bar: steps centred, live status, help */
+.bar__in{display:grid;grid-template-columns:1fr auto 1fr;gap:16px;align-items:center}
+.bar__in .brand{justify-self:start}
+.steps{margin:0;justify-self:center;gap:4px}
+.steps span{width:28px;transition:background .2s}
+.steps span.done{background:var(--ok)}
+.steps button{min-height:40px;padding:6px 14px 6px 6px;color:var(--text);opacity:.72;font-size:13.5px}
+.steps button i{width:26px;height:26px;font-size:12px}
+.steps button.on{opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--purple) 20%,transparent)}
+.steps button.done{opacity:1}
+.steps button.done i{background:var(--ok);border-color:var(--ok);color:#fff}
+.dark .steps button{color:#cbd5e1}
+.dark .steps button.done{color:#86efac}
+.dark .steps button.done i{background:#166534;border-color:#22c55e;color:#dcfce7}
+.bar__right{justify-self:end;display:flex;align-items:center;gap:10px;min-width:0}
+.bar__status{font-size:13px;font-weight:600;color:var(--muted);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 12px;border-radius:999px;border:1px solid var(--line-2);background:var(--bg)}
+.bar__status:empty{display:none}
+.bar__status.warn{color:var(--warn);border-color:#f7d3b0;background:var(--warn-bg)}
+.bar__status.ok{color:var(--ok);border-color:var(--ok);background:var(--ok-bg)}
+.theme--txt{font:700 16px Sora,Inter,sans-serif;color:var(--muted)}
+.brand__v{background:var(--bg);color:var(--text)}
+.help h3{font-size:14px;margin:14px 0 6px}
+.help__l{margin:8px 0 0;padding-left:20px;display:grid;gap:6px;color:var(--text);font-size:14px}
+.help__u{list-style:disc}
+.help__v{margin:4px 0 14px!important;font-size:14px}
+.dark .bar__status.warn{background:rgba(143,67,8,.25);color:#fcd9b0;border-color:rgba(247,211,176,.3)}
+.dark .bar__status.ok{background:rgba(59,115,30,.25);color:#b7e59a}
+@media (max-width:1100px){.bar__status{display:none}}
+@media (max-width:760px){.bar__in{grid-template-columns:auto 1fr auto;gap:8px}.steps button{padding:6px}.steps span{width:10px}}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -539,7 +569,11 @@ td.chg{background:rgba(245,158,11,.07)}
       <button type="button" data-step="2"><i>2</i><b>Check counts</b></button><span></span>
       <button type="button" data-step="3"><i>3</i><b>Download</b></button>
     </nav>
-    <button class="theme" id="themeBtn" type="button" aria-label="Switch to dark mode"><svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    <div class="bar__right">
+      <span class="bar__status" id="barStatus" role="status" aria-live="polite"></span>
+      <button class="theme theme--txt" id="helpBtn" type="button" aria-label="Help and about IMPort" title="Help">?</button>
+      <button class="theme" id="themeBtn" type="button" aria-label="Switch to dark mode"><svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </div>
   </div>
 </header>
 <div id="upd" class="upd" role="status" hidden><span></span><button class="btn btn--primary" type="button" id="updBtn">Update now</button></div>
@@ -716,6 +750,26 @@ td.chg{background:rgba(245,158,11,.07)}
   </section>
 </main>
 
+<div id="helpBg" class="modal" hidden>
+  <div class="card modal__box help" role="dialog" aria-modal="true" aria-labelledby="hlpH">
+    <h2 id="hlpH">How IMPort works</h2>
+    <ol class="help__l">
+      <li><b>Add the drawings.</b> Drop PDFs, a folder or a zip anywhere on the page. Add last revision's Excel too if you have one.</li>
+      <li><b>Check the counts.</b> Every counted symbol is circled on the plan. Fix a wrong room or add a missed outlet, then confirm.</li>
+      <li><b>Download the Excel.</b> It holds the counts and rooms you confirmed. Your drawings are never changed.</li>
+    </ol>
+    <h3>Good to know</h3>
+    <ul class="help__l help__u">
+      <li>A dashed amber ring means IMPort is not sure which room that outlet is in. Pick the room or tick "Looks right".</li>
+      <li>Counts come from the drawing itself. The legend's quantities are not used.</li>
+      <li>Everything stays on this PC. Nothing is sent anywhere except the check for a new version.</li>
+    </ul>
+    <h3>This copy</h3>
+    <p class="help__v"><b id="hlpVer"></b> <span id="hlpUpd"></span></p>
+    <div class="modal__btns"><button class="btn btn--line" type="button" id="hlpCheck">Check for updates</button><button class="btn btn--primary" type="button" id="hlpClose">Close</button></div>
+  </div>
+</div>
+
 <div id="confirmBg" class="modal" hidden>
   <div class="card modal__box" role="alertdialog" aria-modal="true" aria-labelledby="cfH" aria-describedby="cfP">
     <h2 id="cfH">Clear everything?</h2>
@@ -837,8 +891,12 @@ function setStep(id) {
     const go = (n === 1 && id !== "setup" && id !== "progress") || (n === 2 && id === "results");
     b.classList.toggle("go", go); b.setAttribute("aria-current", n === at ? "step" : "false");
     b.title = go ? (n === 1 ? "Start over with new drawings" : "Go back and edit the counts") : "";
+    b.querySelector("i").textContent = n < at ? "\u2713" : n;
   });
+  document.querySelectorAll("#steps span").forEach((sp, k) => sp.classList.toggle("done", k + 1 < at));
+  if (id === "setup") setStatus("");
 }
+const setStatus = (text, kind) => { const el = $("#barStatus"); el.textContent = text || ""; el.className = "bar__status" + (kind ? " " + kind : ""); };
 $("#steps").onclick = e => {
   const b = e.target.closest("button.go"); if (!b) return;
   if (b.dataset.step === "1") askClear(true); else reopenCheck();
@@ -883,6 +941,7 @@ function progress(step, total, msg) {
     return `<li class="${st}"><span class="dot"></span>${esc(f.name)}</li>`;
   }).join("");
   $("#pBar").style.width = Math.round(100 * step / Math.max(total, 1)) + "%";
+  setStatus(m ? `Reading drawing ${Math.min(step + 1, Math.max(total - 2, 1))} of ${Math.max(total - 2, 1)}` : msg);
   if (!progress.t0 || step === 0) progress.t0 = Date.now();
   const left = step >= 1 && step < total - 2 ? Math.round((Date.now() - progress.t0) / step * (total - 2 - step) / 1000) : null;
   let eta = $("#pEta"); if (!eta) { eta = document.createElement("p"); eta.id = "pEta"; eta.className = "eta"; $("#pCount").after(eta); }
@@ -1012,6 +1071,8 @@ function drawCheck() {
   }).join("");
   const open = chk.ds.reduce((s, x) => s + remaining(x), 0);
   $("#chkGo").disabled = open > 0;
+  const nDoubt = chk.ds.reduce((s, x) => s + doubtful(x).length, 0);
+  setStatus(open ? `${open} mark${open > 1 ? "s" : ""} to settle` : nDoubt ? `${nDoubt} room${nDoubt > 1 ? "s" : ""} to confirm` : "Ready to build", open ? "warn" : nDoubt ? "warn" : "ok");
   $("#chkHint").textContent = open ? `${open} unreadable mark${open > 1 ? "s" : ""} still to settle (amber boxes). The Excel can't be built until each is counted or marked as not a symbol.` : "Everything is settled. The Excel is built from exactly the counts and rooms you see here.";
 }
 $("#chkList").onclick = e => { const b = e.target.closest("[data-d]"); if (b) { chk.cur = +b.dataset.d; chk.sel = null; drawCheck(); $("#chkView").scrollTo(0, 0); if (edited(chk.ds[chk.cur]) && !chk.live[chk.cur]) refresh(); } };
@@ -1120,6 +1181,7 @@ function showResults(r) {
   const issues = rows.filter(x => LOOK.has(x.type)), info = rows.filter(x => x.type !== "Count" && !LOOK.has(x.type));
   const outlets = counts.reduce((s, x) => s + (+x.now || 0), 0), hand = (r.drawings || []).reduce((s, d) => s + (d.changes || 0), 0);
   $("#res-h").textContent = r.project || "Port matrix";
+  setStatus(`Done \u00b7 ${plural(counts.reduce((s, x) => s + (+x.now || 0), 0), "outlet")}`, "ok");
   $("#resSub").textContent = `${plural(outlets, "outlet")} counted from ${plural(r.drawings.length, "drawing")}, on ${plural(r.floors.length, "floor")} (${r.floors.join(", ")})` +
     (hand ? ` · ${plural(hand, "change")} made by hand` : "");
   $("#dlXname").textContent = r.out;
@@ -1300,6 +1362,19 @@ async function applyUpdate() {
     setTimeout(() => location.reload(), 8000);
   } catch (e) { t.textContent = "Update failed: " + e.message; b.disabled = false; }
 }
+const helpState = async check => {
+  try {
+    const u = await (await fetch("/api/update" + (check ? "/check" : ""), check ? {method: "POST"} : {})).json();
+    $("#hlpVer").textContent = "IMPort v" + u.current;
+    $("#hlpUpd").textContent = u.available ? `\u2013 version ${u.latest} is available (see the bar at the top).` : u.latest ? "\u2013 you have the latest version." : "\u2013 could not check for updates right now.";
+  } catch (e) { $("#hlpUpd").textContent = "\u2013 could not check for updates right now."; }
+};
+const helpOpen = on => { $("#helpBg").hidden = !on; if (on) { helpState(false); $("#hlpClose").focus(); } else $("#helpBtn").focus(); };
+$("#helpBtn").onclick = () => helpOpen(true);
+$("#hlpClose").onclick = () => helpOpen(false);
+$("#hlpCheck").onclick = async () => { $("#hlpUpd").textContent = "\u2013 checking\u2026"; await helpState(true); checkUpdate(); };
+$("#helpBg").onclick = e => { if (e.target === $("#helpBg")) helpOpen(false); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#helpBg").hidden) helpOpen(false); });
 checkUpdate();
 /* a copy left open all day still hears about a new version: look again every minute and whenever the window is brought back */
 setInterval(checkUpdate, 60 * 1000);

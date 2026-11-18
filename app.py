@@ -227,6 +227,13 @@ def update_state():
     return jsonify(current=updater.VERSION, latest=s["version"], available=s["available"], error=s["error"], failed=s["failed"], window=WINDOW)
 
 
+@app.post("/api/update/check")
+def update_check():
+    """The help window's 'Check for updates': look now instead of waiting for the next minute."""
+    updater.check()
+    return update_state()
+
+
 @app.post("/api/update/apply")
 def update_apply():
     err = updater.apply()
