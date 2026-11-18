@@ -43,6 +43,21 @@ def inno():
     sys.exit("Inno Setup 6 is needed to build the installer: winget install JRSoftware.InnoSetup")
 
 
+def sign(*files):
+    """Sign programs with the company's code-signing certificate, when one is set up (CODESIGN_PFX = the .pfx file, CODESIGN_PASSWORD;
+    see SIGNING.md). Without them nothing is signed and the build goes on exactly as before."""
+    pfx, pw = os.environ.get("CODESIGN_PFX"), os.environ.get("CODESIGN_PASSWORD", "")
+    if not pfx or not os.path.exists(pfx):
+        return
+    tools = sorted(glob.glob(os.path.join(os.environ.get("ProgramFiles(x86)", r"C:/Program Files (x86)"), "Windows Kits", "10", "bin", "*", "x64", "signtool.exe")))
+    if not tools:
+        sys.exit("signtool.exe (Windows SDK) is needed to sign the programs")
+    for f in files:
+        subprocess.run([tools[-1], "sign", "/f", pfx, "/p", pw, "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256",
+                        "/d", "IMPort", f], check=True)
+        subprocess.run([tools[-1], "verify", "/pa", f], check=True)  # a signature Windows doesn't accept stops the release here
+
+
 def version():
     return re.search(r'^VERSION = "([^"]+)"', open(os.path.join(HERE, "updater.py"), encoding="utf-8").read(), re.M).group(1)
 
@@ -79,7 +94,9 @@ def build():
 
         pyinstaller("--onefile", "dist", "pyi-onefile")
         pyinstaller("--onedir", os.path.join("dist", "onedir"), "pyi-onedir")
+        sign(EXE, os.path.join(HERE, "dist", "onedir", "IMPort", "IMPort.exe"))  # before the installer packs the program
         run(inno(), f"/DVersion={version()}", os.path.join("installer", "IMPort.iss"))
+        sign(SETUP)
         log.write(f"build finished {time.ctime()}\n")
     print(f"rebuilt {EXE} and {SETUP}")
 

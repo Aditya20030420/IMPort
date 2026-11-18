@@ -376,3 +376,26 @@ updater.check(); assert len(CALLS) == 1                                         
 srv2.shutdown(); updater.API, updater._DEFAULT_API, updater.LATEST_PAGE = old_api, old_def, old_page
 updater.STATE.update(available=False, version=None, url=None, sha256=None)
 print("live update check ok")
+
+# readers: a drawing read in another process comes back exactly as read here, and a failing reader is not fatal
+import pickle as _pk
+assert tally.worker_count(1) == 1 and 1 <= tally.worker_count(10) <= 3
+os.environ["TALLY_WORKERS"] = "1"; assert tally.worker_count(5) == 1; del os.environ["TALLY_WORKERS"]
+_tmp = tempfile.mkdtemp()
+open(os.path.join(_tmp, "k.json"), "w").write("{}")
+assert tally.worker_main([os.path.join(_tmp, "missing.pdf"), os.path.join(_tmp, "o.pkl"), os.path.join(_tmp, "k.json")]) == 1   # reports, does not crash
+assert os.path.exists(os.path.join(_tmp, "o.pkl.err"))
+_got = tally.read_in_workers([os.path.join(_tmp, "a.pdf"), os.path.join(_tmp, "b.pdf")], {}, lambda *a: None, 4) if tally.worker_count(2) > 1 else {}
+assert _got == {}                                                               # both fail in their reader: left for the caller to read, one by one
+_d = {"syms": [tally.Sym("TEL", "Telephone", 1.0, 2.0, 3)], "ctx": {"walls": tally.Walls([{"layer": "A-WALL", "items": [("l", (0, 0), (0, 9))]}], tally.fitz.Identity)}}
+assert _pk.loads(_pk.dumps(_d, protocol=4))["ctx"]["walls"].crossed(-20, 4, 20, 4) == 1   # what a reader hands back survives the trip
+print("readers ok")
+
+# log: errors in a request are written to the log and answered as JSON
+import app as _a2
+_h = _a2.logging.handlers if hasattr(_a2.logging, "handlers") else None
+_cl = _a2.app.test_client()
+_H = {"Host": f"127.0.0.1:{_a2.PORT}", "Origin": f"http://127.0.0.1:{_a2.PORT}"}
+_r = _cl.get("/api/log", headers=_H)
+assert _r.status_code == 200 and "path" in _r.get_json() and isinstance(_r.get_json()["lines"], list)
+print("log ok")

@@ -13,7 +13,7 @@ columns (CCTV, panic, ACS, plates, risers, racks, switches) are carried from --p
 floor and room name. Anything uncertain is listed in the "Tally Review" sheet, and
 OUT_review.pdf draws every symbol -> room link so the assignment can be checked by eye.
 """
-import collections, difflib, glob, importlib, math, os, re, sys
+import collections, difflib, glob, importlib, json, logging, math, os, pickle, re, subprocess, sys, tempfile, time
 from copy import copy
 
 import numpy as np, pymupdf as fitz
@@ -1520,6 +1520,113 @@ def review_pdf(drawings, out):
     doc.save(out)
 
 
+log = logging.getLogger("import")
+_WORKERS = []  # reader processes running now, so quitting can end them
+
+
+def worker_main(argv):
+    """One reader process: read one drawing and write it to a file for the program that started it. argv = [pdf, out, known.json]"""
+    pdf, out, kfile = argv
+    try:
+        with open(kfile, encoding="utf-8") as f:
+            known = json.load(f)
+        d = read_drawing(pdf, known)
+        with open(out, "wb") as f:
+            pickle.dump(d, f, protocol=4)
+        return 0
+    except BaseException as e:  # the parent reads this drawing itself and shows the real reason
+        try:
+            with open(out + ".err", "w", encoding="utf-8") as f:
+                f.write(f"{type(e).__name__}: {e}")
+        except OSError:
+            pass
+        return 1
+
+
+def worker_cmd():
+    """The command that starts a reader: the program itself (installed copy), or this file's module (running from source)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--read-one"]
+    return [sys.executable, "-c", "import sys, tally; sys.exit(tally.worker_main(sys.argv[1:]))"]
+
+
+def worker_count(n_files):
+    """Readers to run at once: the PC's cores, at most 3 (each holds a big drawing in memory), never more than the files."""
+    try:
+        want = int(os.environ.get("TALLY_WORKERS", "0"))
+    except ValueError:
+        want = 0
+    return max(1, min(want or (os.cpu_count() or 1), 3, n_files))
+
+
+def stop_workers():
+    for w in list(_WORKERS):
+        try:
+            w.kill()
+        except Exception:
+            pass
+
+
+def read_in_workers(paths, known, say, total):
+    """Read several drawings at once in separate processes. -> {path: drawing} for the ones that worked; anything that
+    fails is simply read by the caller afterwards, one by one, so a problem here only costs time."""
+    n = worker_count(len(paths))
+    if n < 2 or len(paths) < 2:
+        return {}
+    tmp = tempfile.mkdtemp(prefix="tally_w_")
+    kfile = os.path.join(tmp, "known.json")
+    with open(kfile, "w", encoding="utf-8") as f:
+        json.dump(known, f)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("_PYI") and k != "_MEIPASS2"}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # a copy of IMPort started by IMPort is its own program, not part of this one
+    here = os.path.dirname(os.path.abspath(__file__))
+    todo, running, done = list(enumerate(paths)), [], {}
+    t0 = time.time()
+    try:
+        while todo or running:
+            while todo and len(running) < n:
+                i, p = todo.pop(0)
+                out = os.path.join(tmp, f"{i}.pkl")
+                say(len(done), total, f"Reading {os.path.basename(p)}")
+                try:
+                    w = subprocess.Popen(worker_cmd() + [p, out, kfile], cwd=here, env=env, stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+                except OSError as e:
+                    log.warning("could not start a reader for %s: %s", os.path.basename(p), e)
+                    continue
+                _WORKERS.append(w)
+                running.append((w, p, out, time.time()))
+            time.sleep(0.25)
+            for item in list(running):
+                w, p, out, t1 = item
+                late = time.time() - t1 > 900
+                if w.poll() is None and not late:
+                    continue
+                if late:
+                    w.kill()
+                running.remove(item)
+                if w in _WORKERS:
+                    _WORKERS.remove(w)
+                ok = w.returncode == 0 and os.path.exists(out)
+                if ok:
+                    try:
+                        with open(out, "rb") as f:
+                            done[p] = pickle.load(f)
+                    except Exception as e:
+                        ok = False
+                        log.warning("could not load the reader's result for %s: %s", os.path.basename(p), e)
+                if not ok:
+                    log.warning("reader failed on %s (code %s), reading it here instead", os.path.basename(p), w.returncode)
+                if running:  # move the bar on without changing which file is shown as being read
+                    say(len(done), total, f"Reading {os.path.basename(running[-1][1])}")
+    finally:
+        stop_workers()
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+    log.info("read %d of %d drawings in %d readers, %.0f s", len(done), len(paths), n, time.time() - t0)
+    return done
+
+
 def analyse(pdfdir, previous=None, progress=None):
     """Read every drawing -> (drawings, errors, known). Nothing is written yet: the check screen comes first."""
     say = progress or (lambda i, n, m: None)
@@ -1527,12 +1634,19 @@ def analyse(pdfdir, previous=None, progress=None):
     total = len(paths) + 2
     drawings, errors = [], []
     known = {k: [n for n, _ in f["rows"]] for k, f in read_previous(previous)["floors"].items()} if previous else {}
+    t0 = time.time()
+    got = read_in_workers(paths, known, say, total) if len(paths) > 1 else {}
     for i, p in enumerate(paths):
+        if p in got:
+            drawings.append(got[p])
+            continue
         say(i, total, f"Reading {os.path.basename(p)}")
         try:
             drawings.append(read_drawing(p, known))
         except Exception as e:  # one bad sheet shouldn't sink the rest; it is reported
             errors.append(f"{os.path.basename(p)}: couldn't read this drawing, {e}")
+            log.warning("could not read %s: %s", os.path.basename(p), e)
+    log.info("read %d drawings in %.0f s (%d by readers)", len(paths), time.time() - t0, len(got))
     drawings, unplaced = resolve_floors(drawings, known, lambda d, k: read_drawing(d["path"], known, force=[k]))
     errors += unplaced
     if not drawings:
@@ -1614,6 +1728,8 @@ def diff(old, new):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if a and a[0] == "--read-one":
+        sys.exit(worker_main(a[1:]))
     if a and a[0] == "diff" and len(a) == 3:
         diff(a[1], a[2])
     elif len(a) in (2, 4) and (len(a) == 2 or a[2] == "--previous"):

@@ -535,6 +535,7 @@ td.chg{background:rgba(245,158,11,.07)}
 @media (max-width:1100px){.bar__status{display:none}}
 @media (max-width:760px){.bar__in{grid-template-columns:auto 1fr auto;gap:8px}.steps button{padding:6px}.steps span{width:10px}}
 </style>
+<style>.help__log{margin:0 0 12px}.help__log summary{cursor:pointer;font-size:13px;color:var(--muted)}.help__log pre{max-height:170px;overflow:auto;margin:8px 0 0;padding:10px;border:1px solid var(--line-2);border-radius:10px;background:var(--bg);font-size:11.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word}.modal__box.help{max-width:520px;max-height:calc(100vh - 40px);overflow-y:auto}</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -766,6 +767,9 @@ td.chg{background:rgba(245,158,11,.07)}
     </ul>
     <h3>This copy</h3>
     <p class="help__v"><b id="hlpVer"></b> <span id="hlpUpd"></span></p>
+    <h3>If something goes wrong</h3>
+    <p class="help__v">IMPort keeps a log of what it did, on this PC only. Send it with the problem so it can be traced. <button class="linkbtn" type="button" id="hlpLogOpen">Open the log folder</button></p>
+    <details class="help__log"><summary>Show the last lines</summary><pre id="hlpLog"></pre></details>
     <div class="modal__btns"><button class="btn btn--line" type="button" id="hlpCheck">Check for updates</button><button class="btn btn--primary" type="button" id="hlpClose">Close</button></div>
   </div>
 </div>
@@ -1369,7 +1373,9 @@ const helpState = async check => {
     $("#hlpUpd").textContent = u.available ? `\u2013 version ${u.latest} is available (see the bar at the top).` : u.latest ? "\u2013 you have the latest version." : "\u2013 could not check for updates right now.";
   } catch (e) { $("#hlpUpd").textContent = "\u2013 could not check for updates right now."; }
 };
-const helpOpen = on => { $("#helpBg").hidden = !on; if (on) { helpState(false); $("#hlpClose").focus(); } else $("#helpBtn").focus(); };
+const helpLog = async () => { try { const j = await (await fetch("/api/log")).json(); $("#hlpLog").textContent = j.lines.length ? j.lines.join("\n") : "Nothing logged yet.\n" + j.path; } catch (e) { $("#hlpLog").textContent = "Could not read the log."; } };
+const helpOpen = on => { $("#helpBg").hidden = !on; if (on) { helpState(false); helpLog(); $("#hlpClose").focus(); } else $("#helpBtn").focus(); };
+$("#hlpLogOpen").onclick = async () => { try { const r = await fetch("/api/log/open", {method: "POST"}); if (!r.ok) throw 0; } catch (e) { $("#hlpLog").textContent = "The log folder doesn't exist yet. It is created the first time IMPort runs as the installed program."; $("#hlpLog").closest("details").open = true; } };
 $("#helpBtn").onclick = () => helpOpen(true);
 $("#hlpClose").onclick = () => helpOpen(false);
 $("#hlpCheck").onclick = async () => { $("#hlpUpd").textContent = "\u2013 checking\u2026"; await helpState(true); checkUpdate(); };

@@ -19,6 +19,29 @@ app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
 JOBS = {}  # in-memory job table; a restart forgets jobs, and purge() then deletes their files
 WINDOW = False  # True when running in IMPort's own window rather than a browser tab
 ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+LOGDIR = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "IMPort", "logs")
+LOGFILE = os.path.join(LOGDIR, "import.log")
+log = logging.getLogger("import")
+
+
+def setup_log():
+    """A log file for tracing problems: when IMPort starts and closes, each run, every error with its details, and update steps.
+    It stays on this PC (the Help window opens its folder). 1 MB at most per file, the last 4 files kept."""
+    if log.handlers:
+        return
+    try:
+        os.makedirs(LOGDIR, exist_ok=True)
+        from logging.handlers import RotatingFileHandler
+        h = RotatingFileHandler(LOGFILE, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    except OSError:
+        return  # no log is better than no IMPort
+    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(h)
+    log.setLevel(logging.INFO)
+    sys.excepthook = lambda t, v, tb: log.error("crash", exc_info=(t, v, tb))
+    threading.excepthook = lambda x: log.error("a background task crashed", exc_info=(x.exc_type, x.exc_value, x.exc_traceback))
+    log.info("IMPort %s starting (%s, Python %s)", updater.VERSION, "installed program" if getattr(sys, "frozen", False) else "from source",
+             sys.version.split()[0])
 
 
 def purge():
@@ -30,6 +53,33 @@ def purge():
     for d in glob.glob(os.path.join(tempfile.gettempdir(), "tally_*")):
         if d not in busy:
             shutil.rmtree(d, ignore_errors=True)
+
+
+@app.errorhandler(Exception)
+def failed(e):
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return e
+    log.exception("a request failed: %s %s", request.method, request.path)
+    return jsonify(error=f"{type(e).__name__}: {e}"), 500
+
+
+@app.get("/api/log")
+def log_info():
+    """Where the log is and its last lines, for the Help window."""
+    try:
+        with open(LOGFILE, encoding="utf-8", errors="replace") as f:
+            tail = f.read()[-6000:].splitlines()[-40:]
+    except OSError:
+        tail = []
+    return jsonify(path=LOGFILE, lines=tail)
+
+
+@app.post("/api/log/open")
+def log_open():
+    os.path.isdir(LOGDIR) or abort(404)
+    os.startfile(LOGDIR)
+    return jsonify(ok=True)
 
 
 @app.before_request
@@ -77,15 +127,21 @@ def start():
     job = uuid.uuid4().hex[:12]
     JOBS[job] = dict(root=root, step=0, total=1, message="Starting", result=None, error=None)
 
+    log.info("run %s: %d drawing file(s)%s", job, len(glob.glob(os.path.join(dwg, "**", "*"), recursive=True)),
+             ", with a current matrix" if prev_path else "")
+
     def work():
         j = JOBS[job]
         try:
             drawings, errors, _ = tally.analyse(dwg, prev_path, lambda i, n, m: j.update(step=i, total=n, message=m))
             j.update(drawings=drawings, errors=errors, out=out, prev=prev_path, stage="check", pages={})
+            log.info("run %s: %d drawing(s) read, waiting for the check%s", job, len(drawings), f", {len(errors)} skipped" if errors else "")
         except SystemExit as e:
             j["error"] = str(e)
+            log.warning("run %s stopped: %s", job, e)
         except Exception as e:  # shown to the user instead of a silent dead spinner
             j["error"] = f"{type(e).__name__}: {e}"
+            log.exception("run %s failed while reading", job)
 
     threading.Thread(target=work, daemon=True).start()
     return jsonify(job=job)
@@ -189,13 +245,18 @@ def confirm(job):
         return jsonify(error="Not signed off yet. " + "; ".join(bad)), 400
     j["stage"] = "write"
 
+    log.info("run %s: confirmed, %d hand change(s)", job, sum(len(d.get("changes", ())) for d in done))
+
     def work():
         try:
             j["result"] = tally.finish(done, j["errors"], j["out"], j["prev"], lambda i, n, m: j.update(step=i, total=n, message=m), len(done))
+            log.info("run %s: the Excel is written (%s)", job, os.path.basename(j["out"]))
         except SystemExit as ex:
             j["error"] = str(ex)
+            log.warning("run %s stopped while writing: %s", job, ex)
         except Exception as ex:
             j["error"] = f"{type(ex).__name__}: {ex}"
+            log.exception("run %s failed while writing", job)
 
     threading.Thread(target=work, daemon=True).start()
     return jsonify(ok=True)
@@ -281,6 +342,8 @@ def quit_now():
     """Leave for good: the window is gone, so end every thread of this process at once. Waiting for webview.start() to
     return is what left hidden copies running."""
     try:
+        log.info("window closed, IMPort is leaving")
+        tally.stop_workers()
         purge()  # the client files copied for this run
     finally:
         os._exit(0)
@@ -289,6 +352,7 @@ def quit_now():
 def run_window():
     """IMPort in its own window (what the exe does): no terminal, no browser tab. Closing the window quits."""
     global WINDOW
+    setup_log()
     import ctypes, socket, time, webview
     WINDOW = True
     k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
@@ -354,6 +418,8 @@ def run_window():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[1] == "--read-one":  # a reader process started by IMPort itself: read one drawing, no window
+        sys.exit(tally.worker_main(sys.argv[2:]))
     if (getattr(sys, "frozen", False) or "--window" in sys.argv) and "--browser" not in sys.argv:
         run_window()
         sys.exit()
@@ -362,6 +428,7 @@ if __name__ == "__main__":
     if socket.socket().connect_ex(("127.0.0.1", PORT)) == 0:  # already running: just open it
         webbrowser.open(url)
         sys.exit()
+    setup_log()
     purge()
     if getattr(sys, "frozen", False) or os.environ.get("IMPORT_UPDATE_API"):  # not on every dev run
         updater.start_background()

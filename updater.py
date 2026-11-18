@@ -5,7 +5,9 @@ IMPort-Setup.exe (the installer) and IMPort.exe (the single-file copy).
 Only the version check goes out over the internet; no drawing or matrix ever leaves the PC.
 The download must match the SHA-256 GitHub records for the release file, or it is refused.
 """
-import hashlib, json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import hashlib, json, logging, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+
+log = logging.getLogger("import")
 
 VERSION = "1.6"
 REPO = "Aditya20030420/IMPort-releases"
@@ -95,6 +97,8 @@ def check():
             if newer and not digest.startswith("sha256:"):
                 STATE["error"] = "A newer version exists but has no checksum; download it manually."
     except Exception as e:  # offline, rate-limited, repo missing: stay quiet, try again later
+        if not isinstance(e, OSError):
+            log.warning("update check failed: %s: %s", type(e).__name__, e)
         with _lock:
             STATE.update(available=False, error=None if isinstance(e, OSError) else f"{type(e).__name__}: {e}")
 
@@ -178,6 +182,7 @@ def apply(exit_fn=lambda: os._exit(0)):
             return "No update is available."
         STATE["busy"] = True
         url, want = STATE["url"], STATE["sha256"]
+    log.info("update: downloading version %s", STATE["version"])
     try:
         if not getattr(sys, "frozen", False):
             return "Updates only apply to the installed IMPort, not when running from source."
@@ -194,9 +199,11 @@ def apply(exit_fn=lambda: os._exit(0)):
             return "The download didn't match its checksum, so it was discarded."
         bat = _setup_script(new, exe) if via_setup else _swap_script(exe, new)
         subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, close_fds=True, env=_clean_env())  # no window
+        log.info("update: downloaded and checked, the update script is running, IMPort will close and reopen")
         threading.Timer(0.5, exit_fn).start()  # let the HTTP reply go out first
         return None
     except OSError as e:
+        log.warning("update failed: %s", e)
         return f"Couldn't update: {e}"
     finally:
         with _lock:
