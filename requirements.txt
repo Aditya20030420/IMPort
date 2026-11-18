@@ -1,6 +1,6 @@
 # Exact versions, the ones the program is built and tested with. A new release of a library (or a hijacked one) can't slip into the
 # installer unnoticed. To update: change a version here, run python test_tally.py, and check python -m pip_audit -r requirements.txt.
-pymupdf==1.28.2
+pymupdf==2.1
 openpyxl==3.1.5
 et_xmlfile==2.0.0
 defusedxml==0.7.1        # openpyxl uses it to refuse XML bombs in an .xlsx someone hands over
