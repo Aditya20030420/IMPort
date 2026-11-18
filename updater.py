@@ -5,12 +5,12 @@ IMPort-Setup.exe (the installer) and IMPort.exe (the single-file copy).
 Only the version check goes out over the internet; no drawing or matrix ever leaves the PC.
 The download must match the SHA-256 GitHub records for the release file, or it is refused.
 """
-import hashlib, json, os, re, subprocess, sys, tempfile, threading, time, urllib.request
+import hashlib, json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 
 VERSION = "1.6"
 REPO = "Aditya20030420/IMPort-releases"
 SETUP, PORTABLE = "IMPort-Setup.exe", "IMPort.exe"
-CHECK_EVERY = 6 * 3600  # seconds; the app is often left open all day
+CHECK_EVERY = 60  # seconds: one cheap request a minute, so an app left open all day still shows a new version
 SETUP_TMP = os.path.join(tempfile.gettempdir(), "IMPort-Setup-update.exe")
 FAILED = os.path.join(tempfile.gettempdir(), "IMPort-update-failed.txt")  # written by the update script when it could not finish
 
@@ -18,6 +18,30 @@ FAILED = os.path.join(tempfile.gettempdir(), "IMPort-update-failed.txt")  # writ
 API = "https://api.github.com/repos/%s/releases/latest" % REPO
 if not getattr(sys, "frozen", False):
     API = os.environ.get("IMPORT_UPDATE_API", API)
+
+_DEFAULT_API = API
+LATEST_PAGE = "https://github.com/%s/releases/latest" % REPO  # redirects to .../releases/tag/vX.Y.Z
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def latest_tag():
+    """The newest release's tag, read from where the releases page redirects to. One small request that GitHub's API
+    rate limit doesn't count, so it can run every minute. None if it can't be read."""
+    try:
+        req = urllib.request.Request(LATEST_PAGE, method="HEAD", headers={"User-Agent": "IMPort-updater"})
+        urllib.request.build_opener(_NoRedirect).open(req, timeout=15)
+    except urllib.error.HTTPError as e:
+        m = re.search(r"/tag/(v?\d+(?:\.\d+)*)$", e.headers.get("Location") or "")
+        if e.code in (301, 302, 303, 307, 308) and m:
+            return m.group(1)
+    except Exception:
+        pass
+    return None
+
 
 STATE = {"available": False, "version": None, "url": None, "sha256": None, "error": None, "busy": False, "failed": None}
 _lock = threading.Lock()
@@ -41,6 +65,14 @@ def _get(url):
 
 def check():
     """Ask the releases repo for the newest version and record it in STATE."""
+    if API == _DEFAULT_API:  # the cheap look first: nothing new means nothing more to ask
+        tag = latest_tag()
+        if tag and parse(tag) and parse(VERSION) and parse(tag) <= parse(VERSION):
+            with _lock:
+                STATE.update(error=None, available=False, version=tag.lstrip("v"))
+            return
+        if tag and STATE["available"] and tag.lstrip("v") == STATE["version"]:
+            return  # already offered, nothing changed
     try:
         with _get(API) as r:
             rel = json.load(r)

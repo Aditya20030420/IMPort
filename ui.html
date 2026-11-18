@@ -1089,10 +1089,15 @@ function resetAll() {
   history.replaceState(null, "", location.pathname);
   renderSetup(); view("setup");
 }
-const askClear = on => { $("#confirmBg").hidden = !on; if (on) $("#cfNo").focus(); else $("#again").focus(); };
+let onYes = () => {};
+const ask = (h, p, yes, fn) => { $("#cfH").textContent = h; $("#cfP").textContent = p; $("#cfYes").textContent = yes; onYes = fn; $("#confirmBg").hidden = false; $("#cfNo").focus(); };
+const askClear = on => {
+  if (on) ask("Clear everything?", "This removes the drawings, the matrix file and the results on screen. Files you already saved or downloaded are not affected.", "Clear everything", resetAll);
+  else { $("#confirmBg").hidden = true; $("#again").focus(); }
+};
 $("#again").onclick = () => askClear(true);
 $("#cfNo").onclick = () => askClear(false);
-$("#cfYes").onclick = () => { $("#confirmBg").hidden = true; resetAll(); };
+$("#cfYes").onclick = () => { $("#confirmBg").hidden = true; onYes(); };
 $("#confirmBg").onclick = e => { if (e.target === $("#confirmBg")) askClear(false); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#confirmBg").hidden) askClear(false); });
 
@@ -1276,10 +1281,15 @@ async function checkUpdate() {
     $("#ver").textContent = "v" + u.current; $("#ver").hidden = false;
     $("#upd").hidden = !u.available;
     if (u.available) $("#upd span").textContent = "IMPort " + u.latest + " is available (you have " + u.current + ")." + (u.failed ? " The last update did not finish: " + u.failed : "");
-    else if (u.latest === null && u.error === null) setTimeout(checkUpdate, 5000); // first check still running
+    else if (u.latest === null && u.error === null && !checkUpdate.waiting) { checkUpdate.waiting = true; setTimeout(() => { checkUpdate.waiting = false; checkUpdate(); }, 5000); } // first check still running
   } catch (e) {}
 }
-$("#updBtn").onclick = async () => {
+$("#updBtn").onclick = () => {
+  // updating closes IMPort and opens it again: warn first if there is work on screen
+  if (!$("#check").hidden || !$("#progress").hidden) ask("Update now?", "IMPort will close and open again, and the counts you are checking now will be lost. If you need them, finish and download your Excel first.", "Update anyway", applyUpdate);
+  else applyUpdate();
+};
+async function applyUpdate() {
   const b = $("#updBtn"), t = $("#upd span");
   b.disabled = true; t.textContent = "Downloading the update. IMPort will restart by itself.";
   try {
@@ -1289,8 +1299,12 @@ $("#updBtn").onclick = async () => {
     t.textContent = "Restarting. This page will reload in a few seconds.";
     setTimeout(() => location.reload(), 8000);
   } catch (e) { t.textContent = "Update failed: " + e.message; b.disabled = false; }
-};
+}
 checkUpdate();
+/* a copy left open all day still hears about a new version: look again every minute and whenever the window is brought back */
+setInterval(checkUpdate, 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+window.addEventListener("focus", checkUpdate);
 </script>
 </body>
 </html>

@@ -354,3 +354,25 @@ assert (n, how) == ("GYM", "weak")                                              
 n, r, how, alt = tally.pick_room(sy, [pl("GYM", 70, 50)], None)
 assert how == "weak"                                                             # no wall lines in the drawing: can't tell
 print("look and read ok")
+
+# a copy left open sees a new version: the cheap check reads the tag from the releases page redirect, asks the API only when it is newer
+import http.server, json, threading, updater
+TAG, CALLS = ["v1.0"], []
+RELX = {"tag_name": "v99.0", "assets": [{"name": "IMPort.exe", "browser_download_url": "http://x/IMPort.exe", "digest": "sha256:ab"}]}
+class H2(http.server.BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.send_response(302); self.send_header("Location", "http://x/releases/tag/" + TAG[0]); self.end_headers()
+    def do_GET(self):
+        CALLS.append(self.path); self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(RELX).encode())
+    def log_message(self, *a): pass
+srv2 = http.server.HTTPServer(("127.0.0.1", 0), H2); threading.Thread(target=srv2.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv2.server_port}/"
+old_api, old_def, old_page = updater.API, updater._DEFAULT_API, updater.LATEST_PAGE
+updater.API = updater._DEFAULT_API = base + "api"; updater.LATEST_PAGE = base + "latest"
+assert updater.latest_tag() == "v1.0"
+updater.check(); assert not updater.STATE["available"] and CALLS == [], (updater.STATE, CALLS)     # nothing newer: no API call
+TAG[0] = "v99.0"; updater.check(); assert updater.STATE["available"] and len(CALLS) == 1, (updater.STATE, CALLS)
+updater.check(); assert len(CALLS) == 1                                                            # already offered: no second call
+srv2.shutdown(); updater.API, updater._DEFAULT_API, updater.LATEST_PAGE = old_api, old_def, old_page
+updater.STATE.update(available=False, version=None, url=None, sha256=None)
+print("live update check ok")
