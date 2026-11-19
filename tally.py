@@ -77,7 +77,7 @@ DIMS = re.compile(r"\d+(\.\d*)?\s*SQ\.?\s*(MTR|MT|M|FT)\.?|\bSQ\.?\s*(MTR|MT|M|F
                   r"|\d+(\.\d+)?\s*(R\.?\s*)?MT\b\.?|\bMT\b|\d+\s*PAX\b\.?|\bPAX\b|\s-\s*$", re.I)
 ROOMWORD = re.compile(r"\b(CORRIDOR|LOBBY|LOBY|ROOM|OFFICE|STORE|HALL|AREA|KITCHEN|TOILETS?|WASHROOM|STAIRCASE|STAIRS"
                       r"|RECEPTION|RESTAURANT|BAR|CAFE|GYM|SPA|POOL|TERRACE|MANAGER|DESK|PANTRY|LAUNDRY)\b")
-FURNITURE = re.compile(r"\b(TABLE|BED|SOFA|WARDROBE|MACHINE|SAFE|RACK|SHELVES|SHELF|RUG|LEDGE|CHAIR|CUPBOARD|STORAGE"
+FURNITURE = re.compile(r"\b(TABLE|BED(?!\s*-?\s*ROOM)|SOFA|WARDROBE|MACHINE|SAFE|RACK|SHELVES|SHELF|RUG|LEDGE|CHAIR|CUPBOARD|STORAGE"
                        r"|WINDOW|PANEL|MIRROR|CUBICLE|BENCH|NICHE|VANITY|WC|SHOWER|BATHTUB|TV|MINI ?BAR|PLANTER|BOX"
                        r"|WALL|STOOL|CABINET|SINK)\b")
 def safe_cell(v):
@@ -453,7 +453,7 @@ ROOMISH = re.compile(r"ROOM|TOILET|\bWC\b|GYM|STORE|PANTRY|LOBBY|LOBY|CORRIDOR|P
                      r"|STAIR|LIFT|SHAFT|DUCT|ELE\.|ELEC|BALCONY|TERRACE|FOOD (PREP|COURT|STORE|HALL)|SPA\b|POOL|DECK|SALON|RESTAURANT|BAR\b|LOUNGE"
                      r"|CAFE|RECEPTION|CABIN|MEETING|BANQUET|BOH|LAUNDRY|MDB|UPS\b|SERVER|CONTROL|DINING|BUFFET|ENTRY|PORCH|COURT|GARDEN|PARKING|RAMP"
                      r"|CLINIC|SHOP|ATRIUM|VOID|BEDROOM|LIVING|DRESS", re.I)
-NOTLABEL = re.compile(r"\d{3,}\s*[Xx]\s*\d{2,}|SQ|LVL|LEVEL|SCALE|PLAN|LAYOUT|NOTE|DRAWING|TITLE|CLIENT|ARCHITECT|CONSULTANT|\bKG\b|KEY|LEGEND|SYMBOL", re.I)
+NOTLABEL = re.compile(r"\d{3,}\s*[Xx]\s*\d{2,}|SQ|LVL|LEVEL|SCALE|PLAN|LAYOUT|NOTE|DRAWING|TITLE|CLIENT|ARCHITECT|CONSULTANT|\bKG\b|KEY|LEGEND|SYMBOL|LINTEL|CONSOLE", re.I)
 BLACKSKIP = re.compile(r"GUEST ROOM|\bKG\b|\d{3,}\s*[Xx]\s*\d{3,}|\bNOTE\b|\bFOR\b|\bMEP\b|\bABOVE\b|\bBELOW\b")  # guest rooms have their own logic
 # a Wi-Fi point, TV or sign is never inside a toilet, and no outlet is in a stair, lift or shaft; an outdoor one is only in an outdoor area
 WET = re.compile(r"TOILET|WC$|WC |WASH ?ROOM|LAVATOR|ELE(C|CTRIC|CTRICAL)?\.? ?ROOM|ELECTRIC", re.I)  # no Wi-Fi, TV or sign in a toilet or an electrical room
@@ -489,7 +489,30 @@ def pick_room(s, pool, walls):
     return n0, r0, how, (rival[2] if rival and how != "clear" else None)
 
 
-def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None):
+BEDROOM = re.compile(r"BED ?-?ROOM|BEDROOM|MASTER|SUITE", re.I)
+SET_LINK = 32.0  # pt: the Wi-Fi, IPTV and co-ax of one TV point sit this close (back-to-back TV points in two rooms are farther apart)
+
+
+def villa_like(syms, labels, glabels):
+    """A villa or a small suite: only a few bedside phones, no 'GUEST ROOM-n' numbering, and the drawing names its own bedrooms
+    (BED ROOM-1, MASTER BEDROOM). Its rooms then come from those names, not from numbering the phones."""
+    phones = sum(1 for x in syms if x.item == "Telephone")
+    beds = {l[0] for l in labels if BEDROOM.search(l[0])}
+    return not glabels and len(beds) >= 2 and 0 < phones <= 8
+
+
+def tv_sets(syms):
+    """The in-room Wi-Fi, IPTV and co-ax symbols grouped into TV points: symbols closer than SET_LINK are one point."""
+    groups = []
+    for x in syms:
+        if x.item not in ("In-Room WiFi", "IPTV", "CO-AX"):
+            continue
+        near = [g for g in groups if any(math.hypot(x.x - m.x, x.y - m.y) <= SET_LINK for m in g)]
+        groups = [g for g in groups if g not in near] + [[x] + [m for g in near for m in g]]
+    return groups
+
+
+def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None, sets=False):
     """-> rooms {name: Counter(item)}, guest room names, links [(x, y, tx, ty, item)], anchors {name: (x, y)}, place {skey: room}
     glabels: [(room number, x, y)] for the "GUEST ROOM-8" labels the drawing carries; far: a distance (pt) beyond which an
     outlet is not in any named room; fixed: {skey: room} the user said, which is final"""
@@ -577,12 +600,25 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None):
                 used = tel + [tv[a] for a in room_of_tv] + wap_in + cx
             ids = set(map(id, used))
             rest = [s for s in syms if id(s) not in ids]
+    setroom = {}  # a TV point's three symbols go to one room, chosen from the point's middle
+    if sets:
+        for g in tv_sets(rest):
+            mid = Sym("", "IPTV", sum(m.x for m in g) / len(g), sum(m.y for m in g) / len(g), 0)
+            sp = [l for l in labels if not SHAFT.search(l[0]) and not WET.search(l[0]) and not NOTLABEL.search(l[0])] if labels else labels
+            if sp:
+                for m in g:
+                    setroom[skey(m)] = pick_room(mid, sp, walls)
+    if sets:  # notes such as "LINTEL AS INTERIOR" and furniture such as CONSOLE are not rooms
+        labels = [l for l in labels if not NOTLABEL.search(l[0])]
     for s in rest:
         pool = [l for l in labels if not SHAFT.search(l[0]) and not (WET.search(l[0]) and s.item not in ("Telephone", "Data"))] if labels else labels
         if s.item == "Outdoor WiFi" and labels:  # an outdoor point is in an outdoor area, never in the nearest indoor room
             pool = [l for l in pool if OUTDOORS.search(l[0])]
         how, alt = "none", None
-        if pool:
+        if skey(s) in setroom:
+            n, r, how, alt = setroom[skey(s)]
+            tx, ty = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
+        elif pool:
             n, r, how, alt = pick_room(s, pool, walls)
             tx, ty = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
             if far and math.hypot(s.x - tx, s.y - ty) > far:  # corridors and open areas have no room name: don't borrow a far one
@@ -596,6 +632,8 @@ def assign(syms, labels, guest, walls=None, glabels=None, far=None, fixed=None):
         conf[skey(s)] = (how, alt)
         anchors.setdefault(n, (tx, ty))
         links.append((s.x, s.y, tx, ty, s.item))
+    if sets:  # the bedrooms are this drawing's "guest rooms": they are listed last and their phones are the bedside phones
+        gnames = sorted((n for n in rooms if BEDROOM.search(n)), key=lambda n: [int(x) for x in re.findall(r"\d+", n)] or [0])
     return rooms, gnames, links, anchors, place, conf
 
 
@@ -768,9 +806,10 @@ def read_drawing(path, known=None, force=None):
     # that names a kind of space, and the lines stacked right beside it, so "OPEN" + "OFFICES" become one name.
     have = {(t.strip(), round(r.x0), round(r.y0)) for t, r, _ in lines}
     okspan = lambda r: not has(box, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2) and r.x0 < (tb_x or 1e9)
+    nodim = lambda t: re.sub(r"\s+", " ", DIMS.sub(" ", t.upper())).strip()  # "BED ROOM-1 6530 X 3930" names a room; its size is not part of the name
     seeds = [(t.strip(), r, sz) for t, r, sz, c in spans
-             if not gray(c) and sz >= 3.0 and ROOMISH.search(t.upper()) and not NOTLABEL.search(t.upper()) and not BLACKSKIP.search(t.upper())
-             and not FURNITURE.search(t.upper()) and okspan(r)]
+             if not gray(c) and sz >= 3.0 and ROOMISH.search(nodim(t)) and not NOTLABEL.search(nodim(t)) and not BLACKSKIP.search(nodim(t))
+             and not FURNITURE.search(nodim(t)) and okspan(r)]
     for t, r, sz in seeds:
         if (t, round(r.x0), round(r.y0)) not in have:
             lines.append((t, r, sz)); have.add((t, round(r.x0), round(r.y0)))
@@ -841,8 +880,9 @@ def summarize(d, seen=None):
     plan = collections.Counter(s.item for s in syms)
     items = {it: plan[it] for it in ITEMS if plan[it]}
     guest = "In-Room WiFi" in items
-    rooms, gnames, links, anchors, place, conf = assign(syms, ctx["labels"], guest, ctx["walls"], ctx["glabels"], far=ctx["far"],
-                                                        fixed=d.get("fixed"))
+    villa = guest and villa_like(syms, ctx["labels"], ctx["glabels"])
+    rooms, gnames, links, anchors, place, conf = assign(syms, ctx["labels"], guest and not villa, ctx["walls"], ctx["glabels"], far=ctx["far"],
+                                                        fixed=d.get("fixed"), sets=villa)
     flags = []
     for it in items:
         tc, sc = seen.get(it, (0, 0))

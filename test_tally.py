@@ -473,3 +473,16 @@ print("security ok")
 # a reader started with the wrong arguments stops quietly
 assert tally.worker_main([]) == 2 and tally.worker_main(["a b", "c", "d", "e"]) == 2 and tally.worker_main(["x.pdf", "o.pkl"]) == 2
 print("reader arguments ok")
+
+# a villa: two TV points and phones named from the drawing's own bedroom labels, not "GUEST ROOM NO."
+_S = tally.Sym
+_vs = [_S("IPTV", "IPTV", 100, 100, 5), _S("WAP", "In-Room WiFi", 110, 108, 5), _S("IPTV", "CO-AX", 108, 95, 5),
+       _S("IPTV", "IPTV", 500, 100, 5), _S("WAP", "In-Room WiFi", 510, 108, 5), _S("IPTV", "CO-AX", 508, 95, 5),
+       _S("TEL", "Telephone", 90, 140, 5), _S("TEL", "Telephone", 520, 140, 5)]
+_vl = [("BED ROOM-1", tally.fitz.Rect(60, 120, 120, 140), 10, 0), ("BED ROOM-2", tally.fitz.Rect(470, 120, 530, 140), 10, 0),
+       ("CONSOLE", tally.fitz.Rect(300, 100, 340, 110), 10, 0)]
+assert tally.villa_like(_vs, _vl, [])
+_rooms, _gn, *_ = tally.assign(_vs, _vl, False, None, [], sets=True)
+assert _gn == ["BED ROOM-1", "BED ROOM-2"] and "CONSOLE" not in _rooms, (_gn, list(_rooms))
+assert all(_rooms[n]["In-Room WiFi"] == 1 and _rooms[n]["IPTV"] == 1 and _rooms[n]["CO-AX"] == 1 and _rooms[n]["Telephone"] == 1 for n in _gn)
+print("villa rooms ok")
